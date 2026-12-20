@@ -505,3 +505,155 @@ def test_hf_space_refuses_non_synthetic_workspace(world, login, db, monkeypatch)
     data = reply.json()
     assert called == [], "public-seed finding must never be sent to remote HF Space"
     assert data["source"] == "template" and "SYNTHETIC data only" in data["fallback_reason"]
+
+
+def test_cloudflare_ai_settings_and_guard(monkeypatch):
+    from pydantic import ValidationError
+
+    valid_url = "https://api.cloudflare.com/client/v4/accounts/" + ("a1b2c3d4" * 4) + "/ai/v1"
+
+    monkeypatch.setenv("KAV_MODEL_PROVIDER", "cloudflare_ai")
+    with pytest.raises(ValidationError):
+        Settings()
+
+    # Cross-provider URL mismatch rejected (HF Space URL cannot be used with cloudflare_ai).
+    monkeypatch.setenv("KAV_REMOTE_MODEL_URL", "https://yash2083-kavachsetu.hf.space")
+    monkeypatch.setenv("KAV_REMOTE_MODEL_TOKEN", "c" * 24)
+    monkeypatch.setenv("KAV_REMOTE_MODEL_NAME", "@cf/qwen/qwen3.8-27b")
+    with pytest.raises(ValidationError):
+        Settings()
+
+    # Non-@cf/ model ID rejected.
+    monkeypatch.setenv("KAV_REMOTE_MODEL_URL", valid_url)
+    monkeypatch.setenv("KAV_REMOTE_MODEL_NAME", "Qwen/Qwen2.5-1.5B-Instruct")
+    with pytest.raises(ValidationError):
+        Settings()
+
+    # Trailing slash or non-hex account ID rejected.
+    monkeypatch.setenv("KAV_REMOTE_MODEL_URL", valid_url + "/")
+    monkeypatch.setenv("KAV_REMOTE_MODEL_NAME", "@cf/qwen/qwen3.8-27b")
+    with pytest.raises(ValidationError):
+        Settings()
+
+    # Valid hosted free-demo configuration accepted.
+    monkeypatch.setenv("KAV_ENVIRONMENT", "free-demo")
+    monkeypatch.setenv("KAV_COOKIE_SECURE", "true")
+    monkeypatch.setenv("KAV_DATABASE_URL", "postgresql+psycopg://u:p@db/app")
+    monkeypatch.setenv("KAV_REMOTE_MODEL_URL", valid_url)
+    monkeypatch.setenv("KAV_REMOTE_MODEL_TOKEN", "c" * 24)
+    monkeypatch.setenv("KAV_REMOTE_MODEL_NAME", "@cf/qwen/qwen3.8-27b")
+    s = Settings()
+    assert s.model_provider == "cloudflare_ai" and s.hosted is True
+
+    p = remarks.CloudflareAiProvider(valid_url, "@cf/qwen/qwen3.8-27b", "c" * 24, 15)
+
+    def fake_get(url, params, headers, timeout, trust_env):
+        assert url == valid_url.removesuffix("/v1") + "/models/search"
+        assert params == {"per_page": 1}
+        assert headers["Authorization"] == f"Bearer {'c' * 24}" and trust_env is False
+        return httpx.Response(200, request=httpx.Request("GET", url), json={"success": True, "result": []})
+
+    def fake_post(url, json, headers, timeout, trust_env):
+        assert url == valid_url + "/chat/completions"
+        assert json["model"] == "@cf/qwen/qwen3.8-27b"
+        assert json["response_format"]["type"] == "json_schema"
+        assert headers["Authorization"] == f"Bearer {'c' * 24}" and trust_env is False
+        wrapped = "<think>checking facts</think>\n```json\n" + __import__("json").dumps(GOOD) + "\n```"
+        return httpx.Response(
+            200,
+            request=httpx.Request("POST", url),
+            json={
+                "choices": [{"message": {"content": wrapped}}],
+                "usage": {"completion_tokens": 42},
+            },
+        )
+
+    monkeypatch.setattr(httpx, "get", fake_get)
+    monkeypatch.setattr(httpx, "post", fake_post)
+    assert p.health() == (True, "@cf/qwen/qwen3.8-27b")
+    assert remarks.draft(RECORD, p)["source"] == "model"
+    assert p.last_usage["tokens"] == 42.0
+
+    # Empty content or quota exhaustion (429) falls back to template cleanly.
+    def empty_post(url, json, headers, timeout, trust_env):
+        return httpx.Response(
+            200, request=httpx.Request("POST", url), json={"choices": [{"message": {"content": None}}]}
+        )
+
+    monkeypatch.setattr(httpx, "post", empty_post)
+    fb_empty = remarks.draft(RECORD, p)
+    assert fb_empty["source"] == "template" and "EmptyContent" in fb_empty["fallback_reason"]
+
+    def quota_post(url, json, headers, timeout, trust_env):
+        return httpx.Response(429, request=httpx.Request("POST", url), json={"errors": [{"message": "quota"}]})
+
+    monkeypatch.setattr(httpx, "post", quota_post)
+    fb_quota = remarks.draft(RECORD, p)
+    assert fb_quota["source"] == "template" and "did not answer" in fb_quota["fallback_reason"]
+
+
+def test_cloudflare_ai_refuses_non_synthetic_workspace(world, login, db, monkeypatch):
+    from app.config import get_settings
+    from app.models import Asset, Finding, new_id
+    from app.store import save_evidence
+
+    ev = save_evidence(
+        db,
+        organisation_id=world.seed.id,
+        scan_job_id=None,
+        evidence_type="public_seed_record",
+        source_name="notice",
+        source_reference="https://example.test/n",
+        collector="test",
+        source_class="PUBLIC_SOURCE",
+        content="public record",
+        at=utcnow(),
+    )
+    asset = Asset(
+        id=new_id(),
+        organisation_id=world.seed.id,
+        asset_type="domain",
+        canonical_identifier="au.bank.in",
+        display_name="au.bank.in",
+        first_seen_at=utcnow(),
+        last_seen_at=utcnow(),
+        source_class="PUBLIC_SOURCE",
+    )
+    db.add(asset)
+    db.flush()
+    finding = Finding(
+        id=new_id(),
+        organisation_id=world.seed.id,
+        asset_id=asset.id,
+        finding_type="configuration",
+        key="missing-security-headers",
+        product="",
+        title="Missing headers",
+        severity="Low",
+        applicability="likely_applicable",
+        confidence="Medium",
+        assessment={"supporting": ["x"], "contradicting": [], "missing": ["m"], "steps": []},
+        assessment_hash="h",
+        recommendation="Fix headers.",
+        evidence_id=ev.id,
+        first_seen_at=utcnow(),
+        last_seen_at=utcnow(),
+    )
+    db.add(finding)
+    db.commit()
+
+    valid_url = "https://api.cloudflare.com/client/v4/accounts/" + ("a1b2c3d4" * 4) + "/ai/v1"
+    settings = get_settings()
+    monkeypatch.setattr(settings, "model_provider", "cloudflare_ai")
+    monkeypatch.setattr(settings, "remote_model_url", valid_url)
+    monkeypatch.setattr(settings, "remote_model_token", "c" * 24)
+    monkeypatch.setattr(settings, "remote_model_name", "@cf/qwen/qwen3.8-27b")
+    called = []
+    monkeypatch.setattr(httpx, "post", lambda *a, **kw: called.append(a))
+
+    admin = login("admin")
+    reply = admin.post(org(world, f"/findings/{finding.id}/remarks", seed=True))
+    assert reply.status_code == 201, reply.text
+    data = reply.json()
+    assert called == [], "public-seed finding must never be sent to Cloudflare Workers AI"
+    assert data["source"] == "template" and "SYNTHETIC data only" in data["fallback_reason"]

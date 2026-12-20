@@ -54,6 +54,15 @@ candidates:
     status: "adapter_and_space_package_ready"
     notes: "Optional free CPU Space in infra/hf-space/. Falls back to deterministic template if sleeping or rejected."
 
+  cloudflare_ai_synthetic_only:
+    provider: "cloudflare_ai"
+    model_tag: "@cf/qwen/qwen3.8-27b"
+    endpoint_pattern: "https://api.cloudflare.com/client/v4/accounts/<32-hex-id>/ai/v1"
+    auth: "Bearer token via KAV_REMOTE_MODEL_TOKEN (16+ chars required)"
+    data_restriction: "SYNTHETIC workspace only (enforced in api/intelligence.py)"
+    status: "adapter_ready"
+    notes: "Optional Cloudflare Workers AI free tier (10,000 Neurons/day). Falls back to template on quota/error/rejection."
+
 embeddings:
   enabled: false
   decision: "Plain search (SQL/FTS) is sufficient so far (P2-F)."

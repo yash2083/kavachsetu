@@ -201,12 +201,87 @@ class HfSpaceProvider:
             raise ModelUnavailable(type(exc).__name__) from exc
 
 
+class CloudflareAiProvider:
+    """Bearer-authenticated Cloudflare Workers AI adapter (restricted to SYNTHETIC data only)."""
+
+    is_remote = True
+
+    def __init__(self, base_url: str, name: str, token: str, timeout: float) -> None:
+        self.base_url = base_url.rstrip("/")
+        self.name = name
+        self.token = token
+        self.timeout = timeout
+        self.last_usage: dict[str, float] = {}
+
+    def _headers(self) -> dict[str, str]:
+        return {"Authorization": f"Bearer {self.token}"}
+
+    def health(self) -> tuple[bool, str]:
+        # Uses read-only catalog search so health checks do not spend daily inference Neurons.
+        account_ai_url = self.base_url.removesuffix("/v1")
+        try:
+            reply = httpx.get(
+                f"{account_ai_url}/models/search",
+                params={"per_page": 1},
+                headers=self._headers(),
+                timeout=5,
+                trust_env=False,
+            )
+            if reply.status_code != 200:
+                return False, f"Cloudflare Workers AI answered {reply.status_code}"
+        except httpx.HTTPError:
+            return False, "Cloudflare Workers AI is unreachable"
+        return True, self.name
+
+    def generate(self, system: str, user: str, schema: dict[str, Any]) -> str:
+        body = {
+            "model": self.name,
+            "stream": False,
+            "temperature": 0,
+            "max_tokens": 400,
+            "response_format": {"type": "json_schema", "json_schema": {"name": "remark_draft", "schema": schema}},
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+        }
+        try:
+            # trust_env=False: never route prompts through an ambient proxy.
+            reply = httpx.post(
+                f"{self.base_url}/chat/completions",
+                json=body,
+                headers=self._headers(),
+                timeout=self.timeout,
+                trust_env=False,
+            )
+            reply.raise_for_status()
+            data = reply.json()
+            raw = data["choices"][0]["message"].get("content")
+            if not isinstance(raw, str) or not raw.strip():
+                raise ModelUnavailable("EmptyContent")
+            text = re.sub(r"<think>.*?</think>", "", raw, flags=re.I | re.S).strip()
+            # Strip optional markdown code fences returned by instruct models.
+            if text.startswith("```"):
+                text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.I | re.S).strip()
+            usage = data.get("usage") or {}
+            self.last_usage = {"tokens": float(usage.get("completion_tokens", 0))}
+            return text
+        except ModelUnavailable:
+            raise
+        except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError) as exc:
+            raise ModelUnavailable(type(exc).__name__) from exc
+
+
 def provider() -> ModelProvider | None:
     settings = get_settings()
     if settings.model_provider == "none":
         return None
     if settings.model_provider == "hf_space":
         return HfSpaceProvider(
+            settings.remote_model_url,
+            settings.remote_model_name,
+            settings.remote_model_token,
+            settings.model_timeout_seconds,
+        )
+    if settings.model_provider == "cloudflare_ai":
+        return CloudflareAiProvider(
             settings.remote_model_url,
             settings.remote_model_name,
             settings.remote_model_token,

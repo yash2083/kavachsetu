@@ -1,5 +1,6 @@
 """Typed settings. Invalid configuration stops startup without echoing values."""
 
+import re
 import sys
 from functools import lru_cache
 from pathlib import Path
@@ -43,12 +44,15 @@ class Settings(BaseSettings):
     authorised_assessment_enabled: bool = False
 
     # Local inference only: a loopback address is enforced here, not just documented.
-    model_provider: Literal["none", "ollama", "llamacpp", "hf_space"] = "none"
+    model_provider: Literal["none", "ollama", "llamacpp", "hf_space", "cloudflare_ai"] = "none"
     model_name: str = "qwen2.5:1.5b"
     model_base_url: str = Field("http://127.0.0.1:11434", pattern=r"^http://(127\.0\.0\.1|localhost|ollama):\d+$")
     model_timeout_seconds: float = Field(60, gt=0, le=300)
-    # Optional remote Hugging Face Space endpoint (SYNTHETIC data only; HTTPS + Bearer token required).
-    remote_model_url: str = Field("", pattern=r"^(|https://[a-z0-9][a-z0-9-]*\.hf\.space)$")
+    # Optional remote endpoints (SYNTHETIC data only; HTTPS allowlist + Bearer token required).
+    remote_model_url: str = Field(
+        "",
+        pattern=r"^(|https://[a-z0-9][a-z0-9-]*\.hf\.space|https://api\.cloudflare\.com/client/v4/accounts/[a-fA-F0-9]{32}/ai/v1)$",
+    )
     remote_model_token: str = ""
     remote_model_name: str = Field("Qwen/Qwen2.5-1.5B-Instruct", max_length=120)
     embedding_provider: Literal["none", "ollama"] = "none"
@@ -62,9 +66,29 @@ class Settings(BaseSettings):
     def _hosted_is_safe(self) -> "Settings":
         """A hosted copy refuses to start with a setting that is only acceptable on one machine."""
         if self.model_provider == "hf_space":
-            if not self.remote_model_url or len(self.remote_model_token) < 16:
+            if (
+                not re.fullmatch(r"https://[a-z0-9][a-z0-9-]*\.hf\.space", self.remote_model_url)
+                or len(self.remote_model_token) < 16
+            ):
                 raise ValueError(
                     "hf_space requires KAV_REMOTE_MODEL_URL (https://*.hf.space) and KAV_REMOTE_MODEL_TOKEN (16+ chars)"
+                )
+        if self.model_provider == "cloudflare_ai":
+            if (
+                not re.fullmatch(
+                    r"https://api\.cloudflare\.com/client/v4/accounts/[a-fA-F0-9]{32}/ai/v1",
+                    self.remote_model_url,
+                )
+                or len(self.remote_model_token) < 16
+            ):
+                raise ValueError(
+                    "cloudflare_ai requires KAV_REMOTE_MODEL_URL "
+                    "(https://api.cloudflare.com/client/v4/accounts/<32-hex-id>/ai/v1) "
+                    "and KAV_REMOTE_MODEL_TOKEN (16+ chars)"
+                )
+            if not self.remote_model_name.startswith("@cf/"):
+                raise ValueError(
+                    "cloudflare_ai requires KAV_REMOTE_MODEL_NAME starting with @cf/ (e.g. @cf/qwen/qwen3.8-27b)"
                 )
         if self.hosted:
             if not self.cookie_secure:
