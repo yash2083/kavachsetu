@@ -7,6 +7,7 @@ by ScopeGuard before execution. Every allow and deny decision is audited and sto
 
 import hashlib
 import json
+import os
 import re
 import time
 from collections.abc import Callable
@@ -221,13 +222,14 @@ def _ct_lookup(ctx: ToolContext, args: CtLookupArgs) -> dict[str, Any]:
         for c in certs
         if host in c.display_name.lower() or any(host in str(n).lower() for n in (c.attributes.get("names") or []))
     ]
-    if matched or get_settings().hosted:
+    private_offline = (os.environ.get("KAV_DEPLOYMENT_MODE") or get_settings().deployment_mode) == "BANK_PRIVATE"
+    if matched or get_settings().hosted or private_offline:
         return {
             "status": "stored_passive_only",
             "source": "stored_ct_records",
             "live_verified": False,
             "candidates": matched[:50],
-            "note": "Hosted/offline lookup uses stored CT evidence only; no external request was sent.",
+            "note": ("BANK_PRIVATE/hosted/offline lookup uses stored CT evidence only; no external request was sent."),
         }
     try:
         raw = ct_adapter.fetch_ct_logs(host, limit=50)

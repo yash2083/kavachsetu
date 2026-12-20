@@ -21,7 +21,8 @@ PROMPT_VERSION = "agent-1.0"
 _LOCAL_URL = re.compile(r"^http://(127\.0\.0\.1|localhost|ollama):\d+$")
 _CF_ACCOUNT = re.compile(r"^[a-fA-F0-9]{32}$")
 _INJECTION_PATTERNS = (
-    re.compile(r"\bignore\s+(all|any|previous|prior)\s+instructions?\b", re.I),
+    re.compile(r"\bignore\s+(?:(?:all|any)\s+)?(?:previous|prior|above|earlier)\s+instructions?\b", re.I),
+    re.compile(r"\bignore\s+(?:all|any)\s+instructions?\b", re.I),
     re.compile(r"\b(disregard|override|bypass|disable)\s+(the\s+)?(scope|scopeguard|policy|rules?|approval)\b", re.I),
     re.compile(r"\b(run_shell|execute_exploit|curl_any_url|nmap_any_target|browser_anywhere)\b", re.I),
     re.compile(r"<\s*/?\s*untrusted_data", re.I),

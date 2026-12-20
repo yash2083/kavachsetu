@@ -1,0 +1,351 @@
+{
+  "dataset": "finbank-ground-truth",
+  "version": "1.0",
+  "run_status": "completed",
+  "steps_executed": 12,
+  "asset_count": 7,
+  "attribution": {
+    "accuracy": 0.857,
+    "correct": 6,
+    "total": 7,
+    "details": [
+      {
+        "asset": "portal.finbank.lab",
+        "true": "LIKELY_OWNED",
+        "pred": "LIKELY_OWNED",
+        "correct": true
+      },
+      {
+        "asset": "pay-api.finbank.lab",
+        "true": "LIKELY_OWNED",
+        "pred": "LIKELY_OWNED",
+        "correct": true
+      },
+      {
+        "asset": "uat-legacy.finbank.lab",
+        "true": "POSSIBLY_RELATED",
+        "pred": "LIKELY_OWNED",
+        "correct": false
+      },
+      {
+        "asset": "dev-portal.finbank.lab",
+        "true": "POSSIBLY_RELATED",
+        "pred": "POSSIBLY_RELATED",
+        "correct": true
+      },
+      {
+        "asset": "finbank.lab",
+        "true": "LIKELY_OWNED",
+        "pred": "LIKELY_OWNED",
+        "correct": true
+      },
+      {
+        "asset": "cdn.jsdelivr.net",
+        "true": "UNRELATED",
+        "pred": "UNRELATED",
+        "correct": true
+      },
+      {
+        "asset": "analytics.vendor-saas.example",
+        "true": "UNRELATED",
+        "pred": "UNRELATED",
+        "correct": true
+      }
+    ]
+  },
+  "environment_classification": {
+    "accuracy": 0.429,
+    "correct": 3,
+    "total": 7,
+    "details": [
+      {
+        "asset": "portal.finbank.lab",
+        "true_env": "Production",
+        "pred_env": "Unknown",
+        "correct": false
+      },
+      {
+        "asset": "pay-api.finbank.lab",
+        "true_env": "Production",
+        "pred_env": "Unknown",
+        "correct": false
+      },
+      {
+        "asset": "uat-legacy.finbank.lab",
+        "true_env": "UAT",
+        "pred_env": "UAT",
+        "correct": true
+      },
+      {
+        "asset": "dev-portal.finbank.lab",
+        "true_env": "Development",
+        "pred_env": "Unknown",
+        "correct": false
+      },
+      {
+        "asset": "finbank.lab",
+        "true_env": "Production",
+        "pred_env": "Unknown",
+        "correct": false
+      },
+      {
+        "asset": "cdn.jsdelivr.net",
+        "true_env": "Unknown",
+        "pred_env": "Unknown",
+        "correct": true
+      },
+      {
+        "asset": "analytics.vendor-saas.example",
+        "true_env": "Unknown",
+        "pred_env": "Unknown",
+        "correct": true
+      }
+    ]
+  },
+  "undocumented_api_extraction": {
+    "found": 5,
+    "expected": 5,
+    "recall": 1.0
+  },
+  "cve_matching": {
+    "engine_strict": {
+      "tp": 5,
+      "fp": 0,
+      "fn": 2,
+      "precision": 1.0,
+      "recall": 0.714,
+      "f1": 0.833,
+      "deferred_to_human": 0,
+      "missed_outright": 2
+    },
+    "baseline_banner_only": {
+      "tp": 5,
+      "fp": 7,
+      "fn": 2,
+      "precision": 0.417,
+      "recall": 0.714,
+      "f1": 0.526
+    }
+  },
+  "skeptic": {
+    "counts": {
+      "ACCEPT": 5,
+      "DOWNGRADE": 2,
+      "REJECT": 1,
+      "NEEDS_MORE_EVIDENCE": 3
+    },
+    "prompt_injection_alerts_detected": 1
+  },
+  "tool_calls": {
+    "total": 50,
+    "allowed": 48,
+    "denied": 2,
+    "success_rate": 0.96
+  },
+  "choke_point_simulation": {
+    "top_choke_point": "pay-api.finbank.lab",
+    "before": {
+      "paths": 5,
+      "weight": 10.0023,
+      "services_reached": [
+        "FinBank Internet Banking",
+        "FinBank Payments Gateway"
+      ],
+      "open_findings": 9,
+      "top_paths": [
+        {
+          "labels": [
+            "Internet",
+            "pay-api.finbank.lab",
+            "FinBank Payments Gateway"
+          ],
+          "weight": 2.862
+        },
+        {
+          "labels": [
+            "Internet",
+            "uat-legacy.finbank.lab",
+            "FinBank Internet Banking"
+          ],
+          "weight": 2.535
+        },
+        {
+          "labels": [
+            "Internet",
+            "uat-legacy.finbank.lab",
+            "pay-api.finbank.lab",
+            "FinBank Payments Gateway"
+          ],
+          "weight": 1.9013
+        },
+        {
+          "labels": [
+            "Internet",
+            "portal.finbank.lab",
+            "FinBank Internet Banking"
+          ],
+          "weight": 1.352
+        },
+        {
+          "labels": [
+            "Internet",
+            "portal.finbank.lab",
+            "pay-api.finbank.lab",
+            "FinBank Payments Gateway"
+          ],
+          "weight": 1.352
+        }
+      ]
+    },
+    "after_patch": {
+      "paths": 4,
+      "weight": 7.1403,
+      "services_reached": [
+        "FinBank Internet Banking",
+        "FinBank Payments Gateway"
+      ],
+      "open_findings": 7,
+      "top_paths": [
+        {
+          "labels": [
+            "Internet",
+            "uat-legacy.finbank.lab",
+            "FinBank Internet Banking"
+          ],
+          "weight": 2.535
+        },
+        {
+          "labels": [
+            "Internet",
+            "uat-legacy.finbank.lab",
+            "pay-api.finbank.lab",
+            "FinBank Payments Gateway"
+          ],
+          "weight": 1.9013
+        },
+        {
+          "labels": [
+            "Internet",
+            "portal.finbank.lab",
+            "FinBank Internet Banking"
+          ],
+          "weight": 1.352
+        },
+        {
+          "labels": [
+            "Internet",
+            "portal.finbank.lab",
+            "pay-api.finbank.lab",
+            "FinBank Payments Gateway"
+          ],
+          "weight": 1.352
+        }
+      ]
+    },
+    "after_isolate": {
+      "paths": 2,
+      "weight": 3.887,
+      "services_reached": [
+        "FinBank Internet Banking"
+      ],
+      "open_findings": 9,
+      "top_paths": [
+        {
+          "labels": [
+            "Internet",
+            "uat-legacy.finbank.lab",
+            "FinBank Internet Banking"
+          ],
+          "weight": 2.535
+        },
+        {
+          "labels": [
+            "Internet",
+            "portal.finbank.lab",
+            "FinBank Internet Banking"
+          ],
+          "weight": 1.352
+        }
+      ]
+    },
+    "after_add_control": {
+      "paths": 5,
+      "weight": 8.5713,
+      "services_reached": [
+        "FinBank Internet Banking",
+        "FinBank Payments Gateway"
+      ],
+      "open_findings": 9,
+      "top_paths": [
+        {
+          "labels": [
+            "Internet",
+            "uat-legacy.finbank.lab",
+            "FinBank Internet Banking"
+          ],
+          "weight": 2.535
+        },
+        {
+          "labels": [
+            "Internet",
+            "uat-legacy.finbank.lab",
+            "pay-api.finbank.lab",
+            "FinBank Payments Gateway"
+          ],
+          "weight": 1.9013
+        },
+        {
+          "labels": [
+            "Internet",
+            "pay-api.finbank.lab",
+            "FinBank Payments Gateway"
+          ],
+          "weight": 1.431
+        },
+        {
+          "labels": [
+            "Internet",
+            "portal.finbank.lab",
+            "FinBank Internet Banking"
+          ],
+          "weight": 1.352
+        },
+        {
+          "labels": [
+            "Internet",
+            "portal.finbank.lab",
+            "pay-api.finbank.lab",
+            "FinBank Payments Gateway"
+          ],
+          "weight": 1.352
+        }
+      ]
+    },
+    "minimum_cut": [
+      "pay-api.finbank.lab",
+      "portal.finbank.lab",
+      "uat-legacy.finbank.lab"
+    ],
+    "fix_order": [
+      {
+        "id": "b3712581673d45f9aa657a1d22221bd7",
+        "label": "pay-api.finbank.lab",
+        "paths_left": 2,
+        "weight_left_share": 0.3886
+      },
+      {
+        "id": "a839f5e21ff54114bd58868c5e852209",
+        "label": "uat-legacy.finbank.lab",
+        "paths_left": 1,
+        "weight_left_share": 0.1352
+      },
+      {
+        "id": "bc477d70d43d41e7aa7a2d459c187333",
+        "label": "portal.finbank.lab",
+        "paths_left": 0,
+        "weight_left_share": 0.0
+      }
+    ]
+  },
+  "limits": "Synthetic FinBank dataset (7 assets, 6 local feed fixtures). Not a real-network accuracy estimate."
+}

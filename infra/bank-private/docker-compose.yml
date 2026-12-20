@@ -1,0 +1,58 @@
+# Isolated BANK_PRIVATE deployment reference — NO internet egress from the analysis zone.
+# Usage (on a host with >= 16 GB RAM and >= 10 GB free disk):
+#   docker compose -f infra/bank-private/docker-compose.yml up -d
+#   docker compose -f infra/bank-private/docker-compose.yml exec ollama ollama pull qwen2.5:1.5b
+#
+# All containers attach only to `bank_private_net` (`internal: true`), so neither Ollama nor
+# KavachSetu can reach api.cloudflare.com or any external AI API.
+
+services:
+  ollama:
+    image: ollama/ollama:0.6.8
+    restart: unless-stopped
+    volumes:
+      - ollama_weights:/root/.ollama
+    networks:
+      - bank_private_net
+
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: kavachsetu
+      POSTGRES_USER: kav
+      POSTGRES_PASSWORD: ${KAV_POSTGRES_PASSWORD:?set KAV_POSTGRES_PASSWORD}
+    volumes:
+      - bank_private_pg:/var/lib/postgresql/data
+    networks:
+      - bank_private_net
+
+  api:
+    build:
+      context: ../..
+      dockerfile: infra/free-demo/Dockerfile
+    restart: unless-stopped
+    environment:
+      KAV_ENVIRONMENT: local
+      KAV_DEPLOYMENT_MODE: BANK_PRIVATE
+      LLM_PROVIDER: ollama
+      OLLAMA_BASE_URL: http://ollama:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:1.5b}
+      KAV_MODEL_PROVIDER: ollama
+      KAV_MODEL_BASE_URL: http://ollama:11434
+      KAV_MODEL_NAME: ${OLLAMA_MODEL:-qwen2.5:1.5b}
+      KAV_DATABASE_URL: postgresql+psycopg://kav:${KAV_POSTGRES_PASSWORD:?set KAV_POSTGRES_PASSWORD}@postgres:5432/kavachsetu
+    depends_on:
+      - ollama
+      - postgres
+    networks:
+      - bank_private_net
+
+networks:
+  bank_private_net:
+    driver: bridge
+    internal: true
+
+volumes:
+  ollama_weights:
+  bank_private_pg:
