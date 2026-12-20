@@ -12,7 +12,7 @@
 | Unauthenticated live security checks (12 checks) | **12/12 pass** — health `200`, React UI `200`, HSTS (`max-age=31536000`), CSP, `X-Robots-Tag: noindex`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, no CORS reflection, OpenAPI hidden (`404`), `/organisations` returns `401`, wrong password returns `401` |
 | Supabase schema & trigger check | Pass — Alembic revision `0003`, `audit_append_only` trigger present on `audit_events` |
 | Supabase Data API hardening | **Pass** — enabled RLS on all **39** `public` tables and ran `REVOKE ALL ON TABLE ... FROM anon, authenticated`; verified `SET LOCAL ROLE anon; SELECT count(*) FROM public.users` raises `InsufficientPrivilege`; Render health stayed `200 {"status":"healthy"}` |
-| Authenticated `hosted_check.py` smoke test | Pending owner run locally with `--viewer-password` |
+| Authenticated `hosted_check.py` smoke test | **22/22 passed, 0 failed** (19 s) — viewer login accepted, `SYNTHETIC` workspace only, all 9 read routes `200`, hosted environment & release reported, all 3 write attempts (`scans`, `seed`, `scopes`) refused with `403` |
 
 ---
 
