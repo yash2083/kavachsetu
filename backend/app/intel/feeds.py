@@ -40,6 +40,33 @@ SOURCES: dict[str, tuple[str, str]] = {
         "https://security-tracker.debian.org/tracker/data/json",
         "Debian Security Tracker. See debian.org for licence terms.",
     ),
+    "osv": (
+        "https://api.osv.dev/v1/query",
+        "OSV.dev advisory database (Open Source Vulnerabilities), CC-BY-4.0.",
+    ),
+    "ubuntu": (
+        "https://ubuntu.com/security/cves.json",
+        "Ubuntu Security Notices / CVE tracker. See ubuntu.com/legal for terms.",
+    ),
+    "redhat": (
+        "https://access.redhat.com/hydra/rest/securitydata/cve.json",
+        "Red Hat Security Data API. See redhat.com for licence terms.",
+    ),
+}
+
+# Maps OSV ecosystem/package names to the CPE (vendor, product) pairs used in matching.CATALOGUE.
+OSV_PACKAGES: dict[str, tuple[str, str]] = {
+    "express": ("openjsf", "express"),
+    "jquery": ("jquery", "jquery"),
+    "angular": ("angular", "angular"),
+    "@angular/core": ("angular", "angular"),
+    "bootstrap": ("getbootstrap", "bootstrap"),
+    "nginx": ("f5", "nginx"),
+    "openssl": ("openssl", "openssl"),
+    "php": ("php", "php"),
+    "wordpress": ("wordpress", "wordpress"),
+    "drupal": ("drupal", "drupal"),
+    "apache2": ("apache", "http_server"),
 }
 
 
@@ -209,15 +236,15 @@ def ingest_epss(db: Session, text: str) -> tuple[int, int, datetime | None]:
     return good, bad, _time(stamp.group(1).replace("+0000", "+00:00"))
 
 
-def ingest_debian(db: Session, text: str) -> tuple[int, int, datetime | None]:
+def _ingest_tracker(db: Session, distro: str, text: str, label: str) -> tuple[int, int, datetime | None]:
     document = _json(text)
     if not isinstance(document, dict) or not document:
-        raise FeedError("This is not a Debian tracker export")
+        raise FeedError(f"This is not a {label} tracker export")
     known = set(db.scalars(select(Vulnerability.cve_id)))
     rows, bad = [], 0
     for package, cves in document.items():
         if not isinstance(cves, dict):
-            raise FeedError("This is not a Debian tracker export")
+            raise FeedError(f"This is not a {label} tracker export")
         for cve_id, entry in cves.items():
             if cve_id not in known:
                 continue
@@ -226,7 +253,7 @@ def ingest_debian(db: Session, text: str) -> tuple[int, int, datetime | None]:
                     fixed = str(info.get("fixed_version", ""))
                     rows.append(
                         DistroFix(
-                            distro="debian",
+                            distro=distro,
                             release=release[:40],
                             package=package[:120],
                             cve_id=cve_id,
@@ -238,9 +265,219 @@ def ingest_debian(db: Session, text: str) -> tuple[int, int, datetime | None]:
                 bad += 1
     if not rows:
         raise FeedError("No tracker entry refers to a stored CVE. Import NVD data first.")
-    db.execute(delete(DistroFix).where(DistroFix.distro == "debian"))
+    db.execute(delete(DistroFix).where(DistroFix.distro == distro))
     db.add_all(rows)
     return len(rows), bad, None
+
+
+def ingest_debian(db: Session, text: str) -> tuple[int, int, datetime | None]:
+    return _ingest_tracker(db, "debian", text, "Debian")
+
+
+def ingest_ubuntu(db: Session, text: str) -> tuple[int, int, datetime | None]:
+    """Accept either tracker-style JSON or Ubuntu security API (`cves`) JSON."""
+    document = _json(text)
+    if isinstance(document, dict) and isinstance(document.get("cves"), list):
+        known = set(db.scalars(select(Vulnerability.cve_id)))
+        rows, bad = [], 0
+        for item in document["cves"]:
+            if not isinstance(item, dict) or item.get("id") not in known:
+                continue
+            cve_id = str(item["id"])
+            for pkg in item.get("packages") or []:
+                try:
+                    name = str(pkg["name"])[:120]
+                    for st in pkg.get("statuses") or []:
+                        release = str(st["release_codename"])[:40]
+                        raw_status = str(st["status"])
+                        status = "resolved" if raw_status in ("released", "not-affected", "ignored") else raw_status
+                        fixed = "0" if raw_status == "not-affected" else str(st.get("description", ""))[:100]
+                        rows.append(
+                            DistroFix(
+                                distro="ubuntu",
+                                release=release,
+                                package=name,
+                                cve_id=cve_id,
+                                status=status[:30],
+                                fixed_version=fixed,
+                            )
+                        )
+                except (KeyError, TypeError, AttributeError):
+                    bad += 1
+        if not rows:
+            raise FeedError("No Ubuntu advisory refers to a stored CVE. Import NVD data first.")
+        db.execute(delete(DistroFix).where(DistroFix.distro == "ubuntu"))
+        db.add_all(rows)
+        return len(rows), bad, None
+    return _ingest_tracker(db, "ubuntu", text, "Ubuntu")
+
+
+def _split_rpm(pkg_raw: str) -> tuple[str, str]:
+    """Split `group/pkg:ver-rel` or `pkg-ver-rel` into `(name, version)`."""
+    if ":" in pkg_raw:
+        name, _, ver = pkg_raw.partition(":")
+        return name.rsplit("/", 1)[-1][:120], ver[:100]
+    match = re.match(r"^(.+?)-(\d.*)$", pkg_raw)
+    if match:
+        return match.group(1).rsplit("/", 1)[-1][:120], match.group(2)[:100]
+    return pkg_raw.rsplit("/", 1)[-1][:120], ""
+
+
+def ingest_redhat(db: Session, text: str) -> tuple[int, int, datetime | None]:
+    """Accept normalised `advisories` JSON, Red Hat Security Data API list/detail JSON, or tracker JSON."""
+    document = _json(text)
+    known = set(db.scalars(select(Vulnerability.cve_id)))
+    dedup: dict[tuple[str, str, str, str], DistroFix] = {}
+    bad = 0
+
+    def add(release: str, package: str, cve_id: str, status: str, fixed: str) -> None:
+        key = ("rhel", release[:40], package[:120], cve_id)
+        dedup[key] = DistroFix(
+            distro="rhel",
+            release=key[1],
+            package=key[2],
+            cve_id=cve_id,
+            status=status[:30],
+            fixed_version=fixed[:100],
+        )
+
+    if isinstance(document, dict) and isinstance(document.get("advisories"), list):
+        for entry in document["advisories"]:
+            try:
+                cve_id = str(entry["cve"])
+                if not CVE.match(cve_id):
+                    bad += 1
+                    continue
+                if cve_id not in known:
+                    continue
+                add(
+                    str(entry["release"]),
+                    str(entry["package"]),
+                    cve_id,
+                    str(entry.get("status", "resolved")),
+                    str(entry.get("fixed_version", "")),
+                )
+            except (KeyError, TypeError, AttributeError):
+                bad += 1
+    elif isinstance(document, list) or (isinstance(document, dict) and document.get("name") in known):
+        items = document if isinstance(document, list) else [document]
+        for entry in items:
+            if not isinstance(entry, dict):
+                bad += 1
+                continue
+            cve_id = str(entry.get("CVE") or entry.get("name") or "")
+            if cve_id not in known:
+                continue
+            for rel in entry.get("affected_release") or []:
+                try:
+                    name, ver = _split_rpm(str(rel["package"]))
+                    add(str(rel.get("product_name", "rhel")), name, cve_id, "resolved", ver)
+                except (KeyError, TypeError, AttributeError):
+                    bad += 1
+            for pkg_raw in entry.get("affected_packages") or []:
+                if not isinstance(pkg_raw, str):
+                    bad += 1
+                    continue
+                name, ver = _split_rpm(pkg_raw)
+                add("rhel", name, cve_id, "resolved", ver)
+    else:
+        return _ingest_tracker(db, "rhel", text, "Red Hat")
+    if not dedup:
+        raise FeedError("No Red Hat advisory refers to a stored CVE. Import NVD data first.")
+    db.execute(delete(DistroFix).where(DistroFix.distro == "rhel"))
+    db.add_all(dedup.values())
+    return len(dedup), bad, None
+
+
+def _osv_rules(affected: list[dict[str, Any]]) -> list[list[list[dict[str, Any]]]]:
+    groups: list[list[list[dict[str, Any]]]] = []
+    for item in affected:
+        pkg = item.get("package") or {}
+        name = str(pkg.get("name", "")).lower()
+        pair = OSV_PACKAGES.get(name)
+        if not pair:
+            continue
+        vendor, product = pair
+        for rng in item.get("ranges") or []:
+            if rng.get("type") not in ("SEMVER", "ECOSYSTEM"):
+                continue
+            start = fixed = ""
+            for event in rng.get("events") or []:
+                if "introduced" in event:
+                    start = str(event["introduced"])
+                elif "fixed" in event:
+                    fixed = str(event["fixed"])
+                    rule: dict[str, Any] = {
+                        "part": "a",
+                        "vendor": vendor,
+                        "product": product,
+                        "version": "*",
+                        "update": "",
+                        "vulnerable": True,
+                        "end": fixed,
+                        "end_incl": False,
+                    }
+                    if start and start != "0":
+                        rule["start"], rule["start_incl"] = start, True
+                    groups.append([[rule]])
+                    start = ""
+    return groups
+
+
+def ingest_osv(db: Session, text: str) -> tuple[int, int, datetime | None]:
+    """Ingest OSV.dev JSON (`vulns` array or single advisory object) without clobbering NVD scores."""
+    document = _json(text)
+    if isinstance(document, dict) and isinstance(document.get("vulns"), list):
+        items = document["vulns"]
+    elif isinstance(document, dict) and "id" in document and "affected" in document:
+        items = [document]
+    else:
+        raise FeedError("This is not an OSV advisory document")
+    good = bad = 0
+    newest: datetime | None = None
+    for item in items:
+        try:
+            aliases = [str(a) for a in item.get("aliases") or []]
+            cve_id = next((a for a in [str(item["id"]), *aliases] if CVE.match(a)), "")
+            if not cve_id:
+                bad += 1
+                continue
+            groups = _osv_rules(item.get("affected") or [])
+            summary = str(item.get("summary") or item.get("details") or "")[:4000]
+            refs = [str(r["url"]) for r in (item.get("references") or [])[:10] if isinstance(r, dict) and "url" in r]
+            mod = _time(item.get("modified"))
+            if mod and (newest is None or mod > newest):
+                newest = mod
+        except (KeyError, TypeError, ValueError, AttributeError):
+            bad += 1
+            continue
+        row = _vulnerability(db, cve_id)
+        if not row.description:
+            row.description = summary
+        if not row.status:
+            row.status = "OSV"
+        if not row.configurations and groups:
+            row.configurations = groups
+        if not row.published_at:
+            row.published_at = _time(item.get("published"))
+        if mod and (not row.modified_at or mod > row.modified_at):
+            row.modified_at = mod
+        row.references = list(dict.fromkeys([*(row.references or []), *refs]))[:10]
+        db.flush()
+        existing_pairs = {
+            (r.vendor, r.product)
+            for r in db.scalars(select(VulnerableProduct).where(VulnerableProduct.cve_id == cve_id))
+        }
+        new_pairs = {
+            (r["vendor"], r["product"])
+            for g in groups
+            for n in g
+            for r in n
+            if r["vulnerable"] and (r["vendor"], r["product"]) not in existing_pairs
+        }
+        db.add_all(VulnerableProduct(vendor=v, product=p, cve_id=cve_id) for v, p in sorted(new_pairs))
+        good += 1
+    return good, bad, newest
 
 
 PARSERS: dict[str, Callable[[Session, str], tuple[int, int, datetime | None]]] = {
@@ -248,6 +485,9 @@ PARSERS: dict[str, Callable[[Session, str], tuple[int, int, datetime | None]]] =
     "kev": ingest_kev,
     "epss": ingest_epss,
     "debian": ingest_debian,
+    "osv": ingest_osv,
+    "ubuntu": ingest_ubuntu,
+    "redhat": ingest_redhat,
 }
 
 
@@ -333,6 +573,38 @@ def sync(db: Session, names: Iterable[str], cpes: Iterable[tuple[str, str]], rep
                         }
                         ingest(db, name, _download(client, url, query).decode(), url)
                         report(f"nvd: updated {vendor} {product}")
+                    continue
+                if name == "osv":
+                    for index, (_vendor, product) in enumerate(cpes):
+                        if index:
+                            time.sleep(1)
+                        query_body = {"package": {"name": product.lower(), "ecosystem": "npm"}}
+                        reply = client.post(url, json=query_body)
+                        if reply.status_code != 200:
+                            raise FeedError(f"The source answered {reply.status_code}")
+                        if "vulns" in (reply.json() or {}):
+                            ingest(db, name, reply.text, url)
+                            report(f"osv: updated {product}")
+                    continue
+                if name == "ubuntu":
+                    # Ubuntu's single-CVE endpoint is compact and avoids downloading the full tracker.
+                    known = sorted(db.scalars(select(Vulnerability.cve_id)))[:50]
+                    cves_out = []
+                    for cve_id in known:
+                        single = f"https://ubuntu.com/security/cves/{cve_id}.json"
+                        reply = client.get(single)
+                        if reply.status_code == 200:
+                            cves_out.append(reply.json())
+                    if cves_out:
+                        ingest(db, name, json.dumps({"cves": cves_out}), url)
+                        report(f"ubuntu: updated {len(cves_out)} CVEs")
+                    continue
+                if name == "redhat":
+                    known = sorted(db.scalars(select(Vulnerability.cve_id)))[:50]
+                    if known:
+                        body = _download(client, url, {"ids": ",".join(known)})
+                        ingest(db, name, body.decode(), url)
+                        report(f"redhat: queried {len(known)} CVEs")
                     continue
                 body = _download(client, url)
                 text = gzip.decompress(body).decode() if url.endswith(".gz") else body.decode()

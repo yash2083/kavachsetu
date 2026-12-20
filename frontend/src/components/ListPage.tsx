@@ -103,6 +103,7 @@ export function ListPage<T extends { id: string }>({
   refetchInterval,
   notice,
   selection,
+  fixedParams,
 }: {
   title: string;
   intro: ReactNode;
@@ -117,6 +118,7 @@ export function ListPage<T extends { id: string }>({
   refetchInterval?: (rows: T[]) => number | false;
   notice?: ReactNode;
   selection?: { label: string; onAction: (ids: string[]) => void };
+  fixedParams?: Record<string, string>;
 }) {
   const { base, can } = useWorkspace();
   const [params, setParams] = useSearchParams();
@@ -146,6 +148,11 @@ export function ListPage<T extends { id: string }>({
   const page = Math.max(1, Number.parseInt(params.get("page") ?? "1", 10) || 1);
   const active = [...params].filter(([name, value]) => !RESERVED.has(name) && value);
   const query = new URLSearchParams(active);
+  if (fixedParams) {
+    for (const [key, value] of Object.entries(fixedParams)) {
+      if (!query.has(key)) query.set(key, value);
+    }
+  }
   query.set("sort", sort);
   const list = useQuery({
     queryKey: [base, resource, query.toString(), page],

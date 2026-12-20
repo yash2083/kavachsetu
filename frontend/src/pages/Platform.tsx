@@ -214,6 +214,7 @@ export function ImportPage() {
   const [kind, setKind] = useState<keyof typeof IMPORTS>("seed");
   const [file, setFile] = useState<File | null>(null);
   const [assetId, setAssetId] = useState("");
+  const [ctDomain, setCtDomain] = useState("");
   const apps = useQuery({
     queryKey: [base, "web-applications"],
     queryFn: () => get<Page<Asset>>(`${base}/assets?asset_type=web_application&sort=display_name&page_size=200`),
@@ -229,6 +230,13 @@ export function ImportPage() {
     onSuccess: () => {
       setFile(null);
       if (picker.current) picker.current.value = "";
+      return client.invalidateQueries({ queryKey: [base] });
+    },
+  });
+  const ct = useMutation({
+    mutationFn: () => post<ImportResult>(`${base}/imports/certificates/fetch`, { domain: ctDomain.trim() }),
+    onSuccess: () => {
+      setCtDomain("");
       return client.invalidateQueries({ queryKey: [base] });
     },
   });
@@ -275,8 +283,8 @@ export function ImportPage() {
                 )}
               </Field>
             )}
-            <Field label="JSON file, up to 2 MB">
-              {(props) => <input {...props} ref={picker} type="file" accept=".json,application/json" required onChange={(e) => setFile(e.target.files?.[0] ?? null)} />}
+            <Field label={kind === "indicators" ? "JSON or URLhaus CSV file, up to 2 MB" : "JSON file, up to 2 MB"}>
+              {(props) => <input {...props} ref={picker} type="file" accept={kind === "indicators" ? ".json,.csv,application/json,text/csv" : ".json,application/json"} required onChange={(e) => setFile(e.target.files?.[0] ?? null)} />}
             </Field>
             <div>
               <button type="submit" className="btn btn-primary" disabled={run.isPending}>{run.isPending ? "Importing…" : "Import"}</button>
@@ -291,7 +299,32 @@ export function ImportPage() {
             )}
           </form>
         </Panel>
-        <Panel title="Seed file format">
+        <div className="stack">
+          <Panel title="Passive CT lookup (crt.sh)">
+            <form
+              className="stack"
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (!ct.isPending && ctDomain.trim()) ct.mutate();
+              }}
+            >
+              <p className="small muted">Queries public Certificate Transparency logs on crt.sh only. It never contacts the named domain and never starts a scan.</p>
+              <Field label="Domain name">
+                {(props) => <input {...props} placeholder="example.com" maxLength={253} required value={ctDomain} onChange={(e) => setCtDomain(e.target.value)} />}
+              </Field>
+              <div>
+                <button type="submit" className="btn" disabled={ct.isPending}>{ct.isPending ? "Querying crt.sh…" : "Fetch CT records"}</button>
+              </div>
+              {ct.error && <ErrorNotice error={ct.error} />}
+              {ct.data && (
+                <Notice tone="good" role="status">
+                  <p>{ct.data.dataset}: {ct.data.imported} imported, {ct.data.rejected.length} rejected. Target domain was not contacted.</p>
+                  <p><Link to={`/jobs/${ct.data.job_id}`}>Open the import record</Link></p>
+                </Notice>
+              )}
+            </form>
+          </Panel>
+          <Panel title="Seed file format">
           <div className="stack-s">
             <p>Every record needs a source. Records without one are rejected one by one; the rest are kept.</p>
             <pre className="evidence" tabIndex={0}>{`{
@@ -309,6 +342,7 @@ export function ImportPage() {
             <p className="small muted">A prepared AU file is in data/seed-imports/au-public-seed.json. Import it into the AU Public Seed workspace.</p>
           </div>
         </Panel>
+        </div>
       </div>
     </div>
   );

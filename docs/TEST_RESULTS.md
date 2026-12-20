@@ -1,5 +1,44 @@
 # Test results
 
+## 20 December 2026 — Apple Silicon 8 GB verification & Phase 2–3 extensions
+
+**Machine:** macOS 26.1, Apple Silicon (`arm64`), 8 GB RAM (`8,589,934,592` bytes), ~12 GiB free disk. Python `3.12.15` (`uv`), Node `v25.6.1` (`x64` Homebrew; default `v22.14.0` `arm64` fails `vitest` due to `undici@8.14.1`), Docker `29.1.3`, Google Chrome.
+**Data:** Local Juice Shop `v20.5.0` on loopback (`127.0.0.1:3000`), offline feed fixtures, synthetic demo data. No bank or vendor system was contacted.
+
+| Suite / Check | Result |
+|---|---|
+| `scripts/kav.py setup` (Python `3.12.15`) | Pass (50 s) |
+| `scripts/kav.py quality` (Node `v25.6.1`) | Pass — exit 0 |
+| `ruff format --check` / `ruff check` | Pass (61 files) |
+| `mypy` | Pass (45 source files) |
+| `tsc --noEmit` | Pass |
+| `scripts/secret_scan.py` | Pass (no findings) |
+| Backend `pytest -m "not lab"` (SQLite, incl. `test_extensions.py`) | **281 passed**, 2 deselected (89.53 s) |
+| Backend `pytest -m "not lab"` (**PostgreSQL 16**) | **279 passed, 2 skipped** (SQLite-only), **2 deselected** (lab) in 154.84 s |
+| Live feed verification (`osv`, `ubuntu`, `redhat`) | **Pass:** `OSV: ok (2)`, `Ubuntu: ok (9)` (single-CVE endpoint), `Red Hat: ok (23)` (after PK dedup fix) |
+| Soak test (`scripts/soak.py 2`) | **24,759 requests, 0 errors, 10 lab scans**; flat FDs (`api` 11→11, `worker` 6→6). Exited `1` (`Growing: ['worker', 'api']`): cold-to-warm RSS ramp (`worker` 47.8→81.8 MB, `api` 63.5→100.5 MB) |
+| 60-record LLM benchmark (`benchmark.py`) | Ollama not installed (`8.4 GiB` free disk / `4.15 GiB` swap used); **60/60** records passed deterministic template fallback |
+| Backend `pytest -m lab` (Juice Shop on `127.0.0.1:3000`) | **2 passed** (6.94 s) |
+| Frontend `vitest run` (Node `v25.6.1`) | **7 passed** (3.04 s) |
+| Frontend `vite build` | Pass (2.49 s) |
+| Playwright E2E (`KAV_TEST_TIMEOUT=180000 KAV_EXPECT_TIMEOUT=20000`, Chrome) | **18 passed** (`01-workflow.spec.ts` **13/13** + first 5 of `02-intelligence.spec.ts`); test 19 (`graph`) timed out waiting for `.graph-canvas canvas`; `03-layout` hit 300s/20s timeouts under host swap + Rosetta `x64` Node (canceled after test 30); rerun pending on low-swap host / native Node 24 |
+
+### Apple Silicon 8 GB resource & latency measurements
+
+| Measure | Value |
+|---|---|
+| API RSS (idle + light load) | `172.4 MB` |
+| Worker RSS | `72.8 MB` |
+| Juice Shop container (`512 MiB` limit) | `117.4 MiB` (`22.93%`) |
+| `POST /api/v1/auth/login` | `67.7 ms` |
+| `GET /api/v1/organisations` | `6.1 ms` |
+| `GET /api/v1/system-health` | `7.3 ms` |
+| `GET /api/v1/organisations/{demo}/overview` (avg of 20 calls) | `6.1 ms` |
+
+---
+
+## 17 December 2026 — Prior run (Windows)
+
 Run on 17 December 2026 by the coding agent (Claude Opus 5.5).
 
 **Machine:** Windows 11, Intel i7-10610U, 16 GB. Python 3.12.7, Node 24.20, Docker 29.8.2, Chrome. This is not the target MacBook Air M1.

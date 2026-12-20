@@ -107,10 +107,53 @@ class OllamaProvider:
             raise ModelUnavailable(type(exc).__name__) from exc
 
 
+class LlamaCppProvider:
+    """Adapter for a local llama.cpp `llama-server` speaking OpenAI-compatible JSON on loopback."""
+
+    def __init__(self, base_url: str, name: str, timeout: float) -> None:
+        self.base_url, self.name, self.timeout = base_url, name, timeout
+        self.last_usage: dict[str, float] = {}
+
+    def health(self) -> tuple[bool, str]:
+        try:
+            reply = httpx.get(f"{self.base_url}/health", timeout=2, trust_env=False)
+            if reply.status_code != 200:
+                return False, f"The local llama.cpp server answered {reply.status_code}"
+        except httpx.HTTPError:
+            return False, "The local llama.cpp server is not running"
+        return True, self.name
+
+    def generate(self, system: str, user: str, schema: dict[str, Any]) -> str:
+        body = {
+            "model": self.name,
+            "stream": False,
+            "temperature": 0,
+            "seed": 7,
+            "max_tokens": 400,
+            "response_format": {"type": "json_object", "schema": schema},
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+        }
+        try:
+            # trust_env=False: prompts must never travel through a configured proxy.
+            reply = httpx.post(f"{self.base_url}/v1/chat/completions", json=body, timeout=self.timeout, trust_env=False)
+            reply.raise_for_status()
+            data = reply.json()
+            timings = data.get("timings") or {}
+            self.last_usage = {
+                "tokens": float((data.get("usage") or {}).get("completion_tokens", 0)),
+                "tokens_per_second": float(timings.get("predicted_per_second", 0.0)),
+            }
+            return str(data["choices"][0]["message"]["content"])
+        except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError) as exc:
+            raise ModelUnavailable(type(exc).__name__) from exc
+
+
 def provider() -> ModelProvider | None:
     settings = get_settings()
     if settings.model_provider == "none":
         return None
+    if settings.model_provider == "llamacpp":
+        return LlamaCppProvider(settings.model_base_url, settings.model_name, settings.model_timeout_seconds)
     return OllamaProvider(settings.model_base_url, settings.model_name, settings.model_timeout_seconds)
 
 

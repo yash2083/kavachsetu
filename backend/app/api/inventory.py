@@ -14,7 +14,7 @@ from .. import __version__
 from ..config import get_settings
 from ..db import get_db, utcnow
 from ..discovery.client import emergency_stop_engaged
-from ..intel import feeds, remarks
+from ..intel import feeds, remarks, retrieval
 from ..models import (
     AnalystNote,
     Asset,
@@ -32,6 +32,7 @@ from ..models import (
     TechnologyFingerprint,
 )
 from ..redaction import redact
+from ..storage import get_evidence_store
 from ..store import digest
 from ..worker import HEARTBEAT_STALE_SECONDS
 from . import schemas as s
@@ -49,7 +50,7 @@ EXPORT_LIMIT = 10_000
 class AssetFilters:
     def __init__(
         self,
-        asset_type: str = Query("", max_length=40),
+        asset_type: str = Query("", max_length=120),
         environment: str = Query("", max_length=20),
         ownership_status: str = Query("", max_length=30),
         ownership_confidence: str = Query("", max_length=20),
@@ -74,7 +75,11 @@ class AssetFilters:
         stmt = select(Asset).where(Asset.organisation_id == org_id, Asset.merged_into_id.is_(None))
         for name, value in self.exact.items():
             if value:
-                stmt = stmt.where(getattr(Asset, name) == value)
+                if name == "asset_type" and "," in value:
+                    types = [item.strip() for item in value.split(",") if item.strip()]
+                    stmt = stmt.where(Asset.asset_type.in_(types))
+                else:
+                    stmt = stmt.where(getattr(Asset, name) == value)
         cutoff = utcnow() - STALE_AFTER
         if self.freshness == "not_assessed":
             stmt = stmt.where(Asset.live_verified.is_(False))
@@ -448,11 +453,19 @@ def get_evidence(
         raise not_found("Evidence")
     ctx.audit("evidence.viewed", "evidence", evidence.id, evidence.evidence_type, organisation_id=org.id)
     ctx.db.commit()
+    content = evidence.content
+    if not content and evidence.expired_at is None:
+        store = get_evidence_store()
+        if store.name != "database":
+            try:
+                content = store.get(evidence.content_hash)
+            except (OSError, ValueError):
+                content = ""
     return s.EvidenceDetailOut(
         **s.EvidenceOut.model_validate(evidence).model_dump(),
-        content=evidence.content,
+        content=content,
         expired_at=evidence.expired_at,
-        hash_verified=digest(evidence.content) == evidence.content_hash,
+        hash_verified=digest(content) == evidence.content_hash,
     )
 
 
@@ -588,6 +601,7 @@ def search(org_id: str, q: str = Query(min_length=2, max_length=200), ctx: Conte
         "assets": [{"id": a.id, "name": a.display_name, "type": a.asset_type, "seen": a.last_seen_at} for a in assets],
         "endpoints": [{"id": e.id, "path": e.path, "method": e.method, "basis": e.basis} for e in endpoints],
         "technologies": [{"product": p, "count": n} for p, n in products],
+        "evidence": retrieval.rank_evidence(ctx.db, org.id, term, limit=5),
     }
 
 

@@ -8,7 +8,8 @@ export default defineConfig({
   workers: 1,
   fullyParallel: false,
   retries: 0,
-  timeout: 60_000,
+  timeout: Number(process.env.KAV_TEST_TIMEOUT ?? 60_000),
+  expect: { timeout: Number(process.env.KAV_EXPECT_TIMEOUT ?? 5_000) },
   reporter: [["list"]],
   use: {
     baseURL: "http://127.0.0.1:8010",

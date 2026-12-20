@@ -1,0 +1,46 @@
+{
+  "vulns": [
+    {
+      "id": "GHSA-jpcq-cgw6-v4j6",
+      "aliases": ["CVE-2020-11023"],
+      "summary": "jQuery XSS in htmlPrefilter when passing untrusted HTML containing <option> elements.",
+      "modified": "2025-01-24T00:00:00Z",
+      "published": "2020-04-29T00:00:00Z",
+      "affected": [
+        {
+          "package": {"ecosystem": "npm", "name": "jquery"},
+          "ranges": [
+            {
+              "type": "SEMVER",
+              "events": [{"introduced": "1.0.3"}, {"fixed": "3.5.0"}]
+            }
+          ]
+        }
+      ],
+      "references": [
+        {"type": "ADVISORY", "url": "https://github.com/jquery/jquery/security/advisories/GHSA-jpcq-cgw6-v4j6"}
+      ]
+    },
+    {
+      "id": "GHSA-rv95-896h-c2vc",
+      "aliases": ["CVE-2024-29041"],
+      "summary": "Express open redirect vulnerability via malformed URLs passed to res.location or res.redirect.",
+      "modified": "2024-03-25T18:00:00Z",
+      "published": "2024-03-25T18:00:00Z",
+      "affected": [
+        {
+          "package": {"ecosystem": "npm", "name": "express"},
+          "ranges": [
+            {
+              "type": "SEMVER",
+              "events": [{"introduced": "0"}, {"fixed": "4.19.2"}]
+            }
+          ]
+        }
+      ],
+      "references": [
+        {"type": "ADVISORY", "url": "https://github.com/expressjs/express/security/advisories/GHSA-rv95-896h-c2vc"}
+      ]
+    }
+  ]
+}

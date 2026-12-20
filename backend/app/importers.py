@@ -1,5 +1,7 @@
 """Passive importers. They parse documents supplied by an operator and never open a network connection."""
 
+import csv
+import io
 import ipaddress
 import json
 from datetime import UTC, date, datetime, time, timedelta
@@ -360,11 +362,71 @@ def _misp(document: dict[str, Any]) -> dict[str, Any]:
     return {"source_name": f"MISP: {name}", "source_class": "PUBLIC_SOURCE", "indicators": out}
 
 
+def _urlhaus_json(document: dict[str, Any]) -> dict[str, Any]:
+    """Translate a URLhaus JSON export (`urls` array) into KavachSetu indicator metadata."""
+    out = []
+    for item in document.get("urls", []):
+        if not isinstance(item, dict) or not item.get("url"):
+            continue
+        raw_date = str(item.get("date_added") or item.get("dateadded") or "")[:10]
+        try:
+            seen = date.fromisoformat(raw_date).isoformat()
+        except ValueError:
+            seen = utcnow().date().isoformat()
+        last = str(item.get("last_online") or "")[:10]
+        try:
+            last_seen = date.fromisoformat(last).isoformat()
+        except ValueError:
+            last_seen = seen
+        tags = [str(t)[:60] for t in (item.get("tags") or []) if t] if isinstance(item.get("tags"), list) else []
+        out.append(
+            {
+                "type": "url",
+                "value": str(item["url"]),
+                "category": "malware_infrastructure",
+                "claim_status": "reported_incident",
+                "confidence": "Medium",
+                "reference": str(item.get("urlhaus_reference") or "https://urlhaus.abuse.ch/"),
+                "first_seen": seen,
+                "last_seen": last_seen,
+                "tags": tags[:20],
+            }
+        )
+    return {"source_name": "URLhaus", "source_class": "PUBLIC_SOURCE", "indicators": out}
+
+
+def _urlhaus_csv(text: str) -> dict[str, Any] | None:
+    """Translate a URLhaus CSV export into indicator metadata, or return None if not URLhaus CSV."""
+    lines = [line for line in text.splitlines() if line.strip() and not line.startswith("#")]
+    if not lines or "urlhaus_link" not in lines[0]:
+        return None
+    header = [h.strip().strip('"') for h in lines[0].split(",")]
+    reader = csv.DictReader(io.StringIO("\n".join([",".join(header), *lines[1:]])))
+    items = []
+    for row in reader:
+        raw_tags = (row.get("tags") or "").strip()
+        tags = [t.strip() for t in raw_tags.split(",") if t.strip() and t.strip().lower() != "none"]
+        items.append(
+            {
+                "url": row.get("url", ""),
+                "dateadded": row.get("dateadded", ""),
+                "last_online": row.get("last_online", ""),
+                "urlhaus_reference": row.get("urlhaus_link", ""),
+                "tags": tags,
+            }
+        )
+    return _urlhaus_json({"urls": items})
+
+
 def import_indicators(db: Session, org: Organisation, text: str, actor: str) -> dict[str, Any]:
-    raw = _load(text)
+    raw: Any = _urlhaus_csv(text)
+    if raw is None:
+        raw = _load(text)
     try:
         if isinstance(raw, dict) and "Event" in raw:
             raw = _misp(raw)
+        elif isinstance(raw, dict) and isinstance(raw.get("urls"), list):
+            raw = _urlhaus_json(raw)
         document = IndicatorDocument.model_validate(raw)
     except (ValidationError, KeyError, TypeError, ValueError) as exc:
         detail = exc.errors()[0]["msg"] if isinstance(exc, ValidationError) else "malformed MISP event"

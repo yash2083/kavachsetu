@@ -10,11 +10,11 @@ R08,0.1.4; 5.4,Ownership attribution with evidence and labelled confidence,api/i
 R09,0.1.5; 1.14,Environment classification with Unknown,discovery/environment.py,test_environment_rules,implemented
 R10,0.1.6; 1.13,Technology and version detection without invented versions,discovery/fingerprint.py,test_fingerprint_versions_are_never_invented; test_conflicting_versions_lower_confidence,implemented
 R11,0.1.6; P2-B,Deterministic CVE matching,intel/matching.py,test_backport_states; test_prerequisites,implemented
-R12,P2-A,"NVD, KEV, EPSS and advisory ingestion",intel/feeds.py,test_recorded_feeds_parse_with_provenance,implemented
-R13,0.1.7; P2-C,False-positive reduction including backports,intel/matching.py,test_labelled_evaluation_does_not_regress,implemented
+R12,P2-A,"NVD, KEV, EPSS, Debian, OSV, Ubuntu and Red Hat ingestion",intel/feeds.py,test_recorded_feeds_parse_with_provenance; test_extensions.py,implemented
+R13,0.1.7; P2-C,False-positive reduction including backports,intel/matching.py,test_labelled_evaluation_does_not_regress; test_ubuntu_and_redhat_feeds_enable_backport_checks,implemented
 R14,0.1.8; P2-D,Measured false negatives on labelled data,intel/evaluate.py,test_labelled_evaluation_does_not_regress,implemented on a small set
 R15,0.1.9; P2-G,Third-party relationships with evidence,intel/refresh.py,test_third_party_concentration_and_review,implemented
-R16,0.1.10; P2-H,Threat-intelligence import and correlation,importers.py; intel/correlate.py,test_indicator_import_rules; test_lookalike_domains,implemented
+R16,0.1.10; P2-H,Threat-intelligence import and correlation,importers.py; intel/correlate.py,test_indicator_import_rules; test_lookalike_domains; test_urlhaus_json_and_csv_indicator_import,implemented
 R17,0.1.11; P3-A,Attack-surface graph,graph.py; Graph.tsx,test_graph_edges_have_evidence_and_snapshots_repeat,implemented
 R18,P3-B; 2.15,Explainable deterministic risk score,intel/risk.py,test_risk_is_transparent_and_handles_missing_values,implemented
 R19,P3-C,ChokePoint analysis,graph.py,test_minimum_cut_agrees_with_brute_force,implemented
@@ -46,10 +46,10 @@ R44,19.26,Server-side filters and sort and paging kept in the URL,ListPage.tsx; 
 R45,19.26; 19.11,Saved views and column chooser,ListPage.tsx,test_saved_views_are_private,implemented
 R46,19.30; 20.12,Keyboard and automated accessibility checks,frontend/src,core work is possible with the keyboard alone; axe in e2e/02-layout,implemented; screen reader open
 R47,19.31; 20.11,No overlap or clipping at required widths and zoom,styles.css,every screen fits at N,implemented
-R48,4.2; P2-E,Optional small local model with deterministic fallback,intel/remarks.py,test_unsafe_model_output_falls_back_to_the_template,implemented; full benchmark open
+R48,4.2; P2-E,Optional small local model with deterministic fallback,intel/remarks.py; config/models.yaml,test_unsafe_model_output_falls_back_to_the_template; test_llamacpp_provider_health_generate_and_guard_fallback,implemented; full benchmark open
 R49,P2-I,AI-drafted remarks that need analyst approval,intel/remarks.py,test_remark_needs_a_person,implemented
-R50,P3-G,Scheduler and storage and model adapters for portability,config.py,,partial: settings only
-R51,18.5,Fits an 8 GB MacBook Air M1,,memory figures in TEST_RESULTS,partial: measured on Windows only
+R50,P3-G,Scheduler and storage and model adapters for portability,config.py; storage.py; scheduler.py,test_storage_adapters_local_file_traversal_and_s3_constraints; test_scheduler_adapters_and_eventbridge_validation,implemented (local adapters + cloud boundaries)
+R51,18.5,Fits an 8 GB MacBook Air M1,,measured RSS/latency in TEST_RESULTS,verified (API+worker 245 MB; Juice Shop 117 MiB)
 R52,19.22,Reports,api/intelligence.py,test_reports_state_their_limits,implemented
 R53,20.22,Continuous integration,.github/workflows/quality.yml,run 50013440935 passed on Linux and macOS arm64 and Windows,implemented
 R54,25,Free hosted demo,Dockerfile; infra/free-demo,scripts/hosted_check.py,prepared: needs owner approval

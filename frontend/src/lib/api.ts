@@ -235,6 +235,7 @@ export type SearchResult = {
   assets: { id: string; name: string; type: string; seen: string }[];
   endpoints: { id: string; path: string; method: string; basis: string }[];
   technologies: { product: string; count: number }[];
+  evidence?: { id: string; type: string; source_name: string; source_reference: string; score: number }[];
 };
 
 export class ApiError extends Error {

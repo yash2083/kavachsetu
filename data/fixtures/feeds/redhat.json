@@ -1,0 +1,18 @@
+{
+  "advisories": [
+    {
+      "cve": "CVE-2021-23017",
+      "package": "nginx",
+      "release": "el8",
+      "status": "resolved",
+      "fixed_version": "1.18.0-1.el8"
+    },
+    {
+      "cve": "CVE-2021-41773",
+      "package": "apache2",
+      "release": "el9",
+      "status": "resolved",
+      "fixed_version": "0"
+    }
+  ]
+}

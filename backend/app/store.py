@@ -23,6 +23,7 @@ from .models import (
     new_id,
 )
 from .redaction import redact
+from .storage import get_evidence_store
 
 BASIS_RANK = {"inferred": 0, "documented": 1, "observed": 2}
 
@@ -79,6 +80,9 @@ def save_evidence(
     text, hits = redact(content)
     limit = get_settings().max_evidence_chars
     stored = text[:limit]
+    store = get_evidence_store()
+    content_hash = store.put(new_id(), stored)
+    inline = stored if store.name == "database" else ""
     evidence = Evidence(
         id=new_id(),
         organisation_id=organisation_id,
@@ -88,8 +92,8 @@ def save_evidence(
         source_reference=redact(source_reference)[0],
         collector=collector,
         source_class=source_class,
-        content=stored,
-        content_hash=digest(stored),
+        content=inline,
+        content_hash=content_hash,
         redactions=hits,
         truncated=len(text) > limit,
         collected_at=at,
@@ -308,11 +312,22 @@ def expire_evidence(db: Session, days: int) -> int:
     for model in (Endpoint, TechnologyFingerprint, Relationship, Finding, Dependency):
         in_use |= set(db.scalars(select(model.evidence_id)))
     cutoff = utcnow() - timedelta(days=days)
+    store = get_evidence_store()
+    expired_hashes: list[str] = []
     count = 0
     for row in db.scalars(select(Evidence).where(Evidence.created_at < cutoff, Evidence.expired_at.is_(None))):
         if row.id not in in_use:
             row.content, row.expired_at = "", utcnow()
+            expired_hashes.append(row.content_hash)
             count += 1
+    if store.name != "database" and expired_hashes:
+        db.flush()
+        for ref in set(expired_hashes):
+            still_live = db.scalar(
+                select(Evidence.id).where(Evidence.content_hash == ref, Evidence.expired_at.is_(None)).limit(1)
+            )
+            if still_live is None:
+                store.delete(ref)
     return count
 
 

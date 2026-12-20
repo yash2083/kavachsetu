@@ -1,0 +1,26 @@
+{
+  "nginx": {
+    "CVE-2021-23017": {
+      "releases": {
+        "focal": {
+          "status": "resolved",
+          "fixed_version": "1.18.0-0ubuntu1.2"
+        },
+        "jammy": {
+          "status": "resolved",
+          "fixed_version": "0"
+        }
+      }
+    }
+  },
+  "php8.2": {
+    "CVE-2024-4577": {
+      "releases": {
+        "noble": {
+          "status": "resolved",
+          "fixed_version": "0"
+        }
+      }
+    }
+  }
+}

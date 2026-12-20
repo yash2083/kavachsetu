@@ -70,6 +70,9 @@ createRoot(document.getElementById("root")!).render(
               <Route element={<Shell />}>
                 <Route index element={<OverviewPage />} />
                 <Route path="assets" element={<AssetsPage />} />
+                <Route path="domains" element={<AssetsPage title="Domains and certificates" intro="Seed domains, candidate subdomains and imported Certificate Transparency records. Names on certificates are leads until reviewed." fixedType="domain,subdomain,certificate" typeOptions={["domain", "subdomain", "certificate"]} />} />
+                <Route path="web-apps" element={<AssetsPage title="Web applications" intro="Discovered or imported web applications with endpoints, technologies and linked evidence." fixedType="web_application" typeOptions={["web_application"]} />} />
+                <Route path="infrastructure" element={<AssetsPage title="Cloud and infrastructure" intro="Observed IP addresses and external hosts enriched from network registry imports. External hosts are never contacted." fixedType="ip_address,external_host" typeOptions={["ip_address", "external_host"]} />} />
                 <Route path="assets/:id" element={<AssetPage />} />
                 <Route path="endpoints" element={<EndpointsPage />} />
                 <Route path="technologies" element={<TechnologiesPage />} />

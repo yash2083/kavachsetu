@@ -16,8 +16,8 @@ from .config import get_settings
 from .db import SessionLocal, utcnow
 from .discovery.scanner import run_job
 from .intel.refresh import refresh
-from .jobs import tick
 from .models import Notification, ScanEvent, ScanJob, ServiceHeartbeat
+from .scheduler import get_scheduler
 from .store import audit, expire_evidence
 
 log = logging.getLogger("kavachsetu.worker")
@@ -142,7 +142,7 @@ def main() -> None:
         worked = None
         try:
             with SessionLocal() as db:
-                tick(db)
+                get_scheduler().run_due(db)
                 state["now"] = "busy"
                 worked = process_one(db)
                 if time.monotonic() - last_recovery > 30:

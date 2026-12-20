@@ -13,17 +13,31 @@ const ENVIRONMENTS = ["Production", "UAT", "QA", "Development", "Testing", "Sand
 const OWNERSHIP = ["candidate", "attributed", "disputed", "rejected", "out_of_scope", "third_party_candidate"];
 const CRITICALITY = ["Not set", "Low", "Medium", "High", "Critical"];
 
-export function AssetsPage() {
+const ALL_ASSET_TYPES = ["web_application", "ip_address", "external_host", "domain", "subdomain", "certificate", "mobile_application", "third_party"];
+
+export function AssetsPage({
+  title = "Assets",
+  intro,
+  fixedType,
+  typeOptions = ALL_ASSET_TYPES,
+}: {
+  title?: string;
+  intro?: string;
+  fixedType?: string;
+  typeOptions?: string[];
+} = {}) {
   const { org } = useWorkspace();
   return (
     <ListPage<Asset>
-      title="Assets"
+      title={title}
       intro={
-        org.data_mode === "PUBLIC_SEED"
+        intro ??
+        (org.data_mode === "PUBLIC_SEED"
           ? "Records taken from public documents. Ownership is a candidate until an analyst reviews it, and nothing here has been contacted."
-          : "Everything seen by lab scans. External hosts are references found in pages; they are never contacted."
+          : "Everything seen by lab scans. External hosts are references found in pages; they are never contacted.")
       }
       resource="assets"
+      fixedParams={fixedType ? { asset_type: fixedType } : undefined}
       searchLabel="Search name or asset ID"
       defaultSort="-last_seen_at"
       exportable
@@ -51,7 +65,7 @@ export function AssetsPage() {
         { key: "seen", title: org.data_mode === "PUBLIC_SEED" ? "Collected" : "Last seen", sort: "last_seen_at", render: (a) => <><Time value={a.last_seen_at} age />{!a.live_verified && <div className="small muted">Not contacted</div>}</> },
       ]}
       filters={[
-        { name: "asset_type", title: "Type", options: ["web_application", "ip_address", "external_host", "domain", "subdomain", "certificate", "mobile_application", "third_party"] },
+        ...(typeOptions.length > 1 ? [{ name: "asset_type", title: "Type", options: typeOptions }] : []),
         { name: "ownership_status", title: "Ownership", options: OWNERSHIP },
         { name: "environment", title: "Environment", options: ENVIRONMENTS },
         { name: "lifecycle_status", title: "State", options: ["newly_discovered", "active", "changed", "not_seen_in_latest_scan", "retired_candidate"] },

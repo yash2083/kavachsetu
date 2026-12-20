@@ -1,0 +1,26 @@
+# Optional API lab (OWASP crAPI) — loopback only, NEVER publish to 0.0.0.0.
+# WARNING: crAPI runs multiple microservices (Java, Go, Python, Postgres, MongoDB, MailHog)
+# and requires ~4+ GB RAM and ~4-5 GB free disk. Do NOT start alongside Juice Shop or Ollama
+# on an 8 GB MacBook Air M1 with limited disk space.
+# Upstream: https://github.com/OWASP/crAPI (pin image digests before use in a LAB scope).
+name: kavachsetu-crapi-lab
+services:
+  crapi-web:
+    image: crapi/crapi-web:latest
+    container_name: kavachsetu-crapi-web
+    ports:
+      - "127.0.0.1:8888:80"
+    networks: [crapi]
+    security_opt: ["no-new-privileges:true"]
+    restart: "no"
+  crapi-mailhog:
+    image: mailhog/mailhog:v1.0.1
+    container_name: kavachsetu-crapi-mailhog
+    ports:
+      - "127.0.0.1:8025:8025"
+    networks: [crapi]
+    security_opt: ["no-new-privileges:true"]
+    restart: "no"
+networks:
+  crapi:
+    driver: bridge

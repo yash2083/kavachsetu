@@ -4,6 +4,7 @@ import json
 from typing import Any
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
+from pydantic import Field
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -12,6 +13,7 @@ from .. import jobs
 from ..config import get_settings
 from ..db import get_db, utcnow
 from ..discovery.client import emergency_stop_engaged, requests_last_day
+from ..discovery.ct_adapter import CtLookupError, fetch_ct_logs
 from ..importers import (
     ImportRejected,
     import_certificates,
@@ -439,6 +441,40 @@ async def passive_import(
         "scan_job",
         result["job_id"],
         json.dumps({k: result[k] for k in ("dataset", "imported")}),
+        organisation_id=org.id,
+    )
+    refresh(ctx.db, org.id)
+    ctx.db.commit()
+    return result
+
+
+class CtFetchBody(s.Strict):
+    domain: str = Field(min_length=3, max_length=253)
+
+
+@router.post("/organisations/{org_id}/imports/certificates/fetch", status_code=201)
+def fetch_certificates(
+    org_id: str,
+    body: CtFetchBody,
+    ctx: Context = Depends(require("data.import")),
+) -> dict[str, Any]:
+    """Query public CT logs (`crt.sh`) passively; never contacts the named domain or starts a scan."""
+    org = member_org(org_id, ctx)
+    try:
+        text = fetch_ct_logs(body.domain)
+        result = import_certificates(ctx.db, org, text, ctx.user.username)
+    except (CtLookupError, ImportRejected) as exc:
+        ctx.db.rollback()
+        ctx.audit(
+            "import.ct_fetch_failed", "import", body.domain[:64], str(exc), organisation_id=org.id, outcome="failure"
+        )
+        ctx.db.commit()
+        raise ApiError(422, "IMPORT_REJECTED", str(exc)) from exc
+    ctx.audit(
+        "import.certificates_fetch",
+        "scan_job",
+        result["job_id"],
+        json.dumps({"domain": body.domain, "imported": result["imported"]}),
         organisation_id=org.id,
     )
     refresh(ctx.db, org.id)

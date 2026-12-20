@@ -10,7 +10,16 @@ const NAVIGATION: { section: string; items: [string, string, string?][] }[] = [
   { section: "Monitor", items: [["/", "Overview"], ["/findings", "Findings"], ["/monitoring", "Monitoring"], ["/jobs", "Discovery jobs"]] },
   {
     section: "Inventory",
-    items: [["/assets", "Assets"], ["/endpoints", "Endpoints and APIs"], ["/technologies", "Technologies"], ["/services", "Business services"], ["/evidence", "Evidence"]],
+    items: [
+      ["/assets", "Assets"],
+      ["/domains", "Domains & certificates"],
+      ["/web-apps", "Web applications"],
+      ["/infrastructure", "Cloud & infrastructure"],
+      ["/endpoints", "Endpoints and APIs"],
+      ["/technologies", "Technologies"],
+      ["/services", "Business services"],
+      ["/evidence", "Evidence"],
+    ],
   },
   {
     section: "Intelligence",
@@ -195,7 +204,7 @@ function Search() {
     enabled: term.length >= 2,
   });
   const data = results.data;
-  const nothing = data && !data.assets.length && !data.endpoints.length && !data.technologies.length;
+  const nothing = data && !data.assets.length && !data.endpoints.length && !data.technologies.length && !(data.evidence?.length ?? 0);
   return (
     <div
       className="search"
@@ -261,6 +270,13 @@ function Search() {
                   <span className="small muted nowrap">
                     {item.count} {item.count === 1 ? "detection" : "detections"}
                   </span>
+                </Link>
+              ))}
+              {(data.evidence?.length ?? 0) > 0 && <h3>Evidence</h3>}
+              {data.evidence?.map((item) => (
+                <Link key={item.id} to={`?evidence=${encodeURIComponent(item.id)}`}>
+                  <span className="mono">{item.source_name}</span>
+                  <span className="small muted nowrap">{label(item.type)}</span>
                 </Link>
               ))}
             </>
