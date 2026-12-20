@@ -556,6 +556,7 @@ def test_cloudflare_ai_settings_and_guard(monkeypatch):
     def fake_post(url, json, headers, timeout, trust_env):
         assert url == valid_url + "/chat/completions"
         assert json["model"] == "@cf/qwen/qwen3.8-27b"
+        assert json["chat_template_kwargs"] == {"enable_thinking": False}
         assert json["response_format"]["type"] == "json_schema"
         assert headers["Authorization"] == f"Bearer {'c' * 24}" and trust_env is False
         wrapped = "<think>checking facts</think>\n```json\n" + __import__("json").dumps(GOOD) + "\n```"

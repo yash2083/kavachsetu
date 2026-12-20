@@ -234,7 +234,7 @@ class CloudflareAiProvider:
         return True, self.name
 
     def generate(self, system: str, user: str, schema: dict[str, Any]) -> str:
-        body = {
+        body: dict[str, Any] = {
             "model": self.name,
             "stream": False,
             "temperature": 0,
@@ -242,6 +242,9 @@ class CloudflareAiProvider:
             "response_format": {"type": "json_schema", "json_schema": {"name": "remark_draft", "schema": schema}},
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
         }
+        # Qwen3 models otherwise spend the 400-token budget inside `reasoning` and truncate JSON content.
+        if "qwen3" in self.name.lower():
+            body["chat_template_kwargs"] = {"enable_thinking": False}
         try:
             # trust_env=False: never route prompts through an ambient proxy.
             reply = httpx.post(
