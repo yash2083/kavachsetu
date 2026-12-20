@@ -1,5 +1,21 @@
 # Test results
 
+## 20 December 2026 — Free hosted demo deployment (`DEPLOY-FREE`)
+
+**Service:** `https://kavachsetu-demo.onrender.com` (Render free Docker web service, Singapore, commit `d323be4c7bdf`)
+**Database:** Supabase free PostgreSQL `17.12.0.010` (`ap-south-1`, Session pooler IPv4, `sslmode=require`)
+**Data:** `SYNTHETIC` workspace only (1 org, 22 assets, 28 findings, 5 third parties, 5 threat indicators, 2 users: `admin`, `viewer`). Scanning, worker, DNS and model are disabled in hosted mode.
+
+| Check | Result |
+|---|---|
+| Render Docker build & `hosted-start` | Pass — live at `https://kavachsetu-demo.onrender.com` (`GET /api/v1/health` `200`, ~186–194 ms steady state) |
+| Unauthenticated live security checks (12 checks) | **12/12 pass** — health `200`, React UI `200`, HSTS (`max-age=31536000`), CSP, `X-Robots-Tag: noindex`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, no CORS reflection, OpenAPI hidden (`404`), `/organisations` returns `401`, wrong password returns `401` |
+| Supabase schema & trigger check | Pass — Alembic revision `0003`, `audit_append_only` trigger present on `audit_events` |
+| Supabase Data API hardening | **Pass** — enabled RLS on all **39** `public` tables and ran `REVOKE ALL ON TABLE ... FROM anon, authenticated`; verified `SET LOCAL ROLE anon; SELECT count(*) FROM public.users` raises `InsufficientPrivilege`; Render health stayed `200 {"status":"healthy"}` |
+| Authenticated `hosted_check.py` smoke test | Pending owner run locally with `--viewer-password` |
+
+---
+
 ## 20 December 2026 — Apple Silicon 8 GB verification & Phase 2–3 extensions
 
 **Machine:** macOS 26.1, Apple Silicon (`arm64`), 8 GB RAM (`8,589,934,592` bytes), ~12 GiB free disk. Python `3.12.15` (`uv`), Node `v25.6.1` (`x64` Homebrew; default `v22.14.0` `arm64` fails `vitest` due to `undici@8.14.1`), Docker `29.1.3`, Google Chrome.

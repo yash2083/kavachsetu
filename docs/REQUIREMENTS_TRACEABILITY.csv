@@ -52,6 +52,6 @@ R50,P3-G,Scheduler and storage and model adapters for portability,config.py; sto
 R51,18.5,Fits an 8 GB MacBook Air M1,,measured RSS/latency in TEST_RESULTS,verified (API+worker 245 MB; Juice Shop 117 MiB)
 R52,19.22,Reports,api/intelligence.py,test_reports_state_their_limits,implemented
 R53,20.22,Continuous integration,.github/workflows/quality.yml,run 50013440935 passed on Linux and macOS arm64 and Windows,implemented
-R54,25,Free hosted demo,Dockerfile; infra/free-demo,scripts/hosted_check.py,prepared: needs owner approval
+R54,25,Free hosted demo,Dockerfile; infra/free-demo,docs/TEST_RESULTS.md (live Render + Supabase RLS checks),deployed: live at kavachsetu-demo.onrender.com
 R55,26; P3-H,AWS deployment under account rules,infra/aws/template.yaml,cfn-lint; local emulation,prepared: needs owner approval
 R56,P3-J,Written-approval gate for real assessment,scope_guard.py,test_unsafe_scopes_are_rejected; test_future_authorised_scope_rules,blocked by design; workflow not started

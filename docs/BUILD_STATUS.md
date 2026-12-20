@@ -42,6 +42,6 @@ Last updated 20 December 2026. Package names follow the owner's three-phase buil
 
 | Stage | State |
 |---|---|
-| Free demo | Ready; waiting for owner approval and accounts |
+| Free demo | **Live** at `https://kavachsetu-demo.onrender.com` (Render Singapore free tier + Supabase Mumbai `ap-south-1` PostgreSQL 17; RLS enabled and Data API grants revoked) — authenticated `hosted_check.py` smoke test with viewer password pending owner run |
 | AWS | Prepared; only after the free demo is accepted |
 | Assessment of real systems | Disabled in code |
