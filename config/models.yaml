@@ -45,6 +45,15 @@ candidates:
     status: "adapter_implemented_unbenchmarked"
     notes: "Loopback-only OpenAI-compatible llama-server adapter behind ModelProvider."
 
+  hf_space_synthetic_only:
+    provider: "hf_space"
+    model_tag: "Qwen/Qwen2.5-1.5B-Instruct"
+    endpoint_pattern: "https://<space>.hf.space"
+    auth: "Bearer token via KAV_REMOTE_MODEL_TOKEN (16+ chars required)"
+    data_restriction: "SYNTHETIC workspace only (enforced in api/intelligence.py)"
+    status: "adapter_and_space_package_ready"
+    notes: "Optional free CPU Space in infra/hf-space/. Falls back to deterministic template if sleeping or rejected."
+
 embeddings:
   enabled: false
   decision: "Plain search (SQL/FTS) is sufficient so far (P2-F)."

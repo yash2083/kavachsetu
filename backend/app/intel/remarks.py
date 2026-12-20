@@ -148,10 +148,70 @@ class LlamaCppProvider:
             raise ModelUnavailable(type(exc).__name__) from exc
 
 
+class HfSpaceProvider:
+    """Bearer-authenticated Hugging Face Space adapter (restricted to SYNTHETIC data only)."""
+
+    is_remote = True
+
+    def __init__(self, base_url: str, name: str, token: str, timeout: float) -> None:
+        self.base_url = base_url.rstrip("/")
+        self.name = name
+        self.token = token
+        self.timeout = timeout
+        self.last_usage: dict[str, float] = {}
+
+    def _headers(self) -> dict[str, str]:
+        return {"Authorization": f"Bearer {self.token}"}
+
+    def health(self) -> tuple[bool, str]:
+        try:
+            reply = httpx.get(f"{self.base_url}/health", headers=self._headers(), timeout=5, trust_env=False)
+            if reply.status_code != 200:
+                return False, f"Hugging Face Space answered {reply.status_code}"
+        except httpx.HTTPError:
+            return False, "Hugging Face Space is sleeping or unreachable"
+        return True, self.name
+
+    def generate(self, system: str, user: str, schema: dict[str, Any]) -> str:
+        body = {
+            "model": self.name,
+            "stream": False,
+            "temperature": 0,
+            "max_tokens": 400,
+            "response_format": {"type": "json_object", "schema": schema},
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+        }
+        try:
+            # trust_env=False: never route prompts through an ambient proxy.
+            reply = httpx.post(
+                f"{self.base_url}/v1/chat/completions",
+                json=body,
+                headers=self._headers(),
+                timeout=self.timeout,
+                trust_env=False,
+            )
+            reply.raise_for_status()
+            data = reply.json()
+            text = str(data["choices"][0]["message"]["content"]).strip()
+            # Strip optional markdown code fences returned by instruct models.
+            if text.startswith("```"):
+                text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.I | re.S).strip()
+            return text
+        except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError) as exc:
+            raise ModelUnavailable(type(exc).__name__) from exc
+
+
 def provider() -> ModelProvider | None:
     settings = get_settings()
     if settings.model_provider == "none":
         return None
+    if settings.model_provider == "hf_space":
+        return HfSpaceProvider(
+            settings.remote_model_url,
+            settings.remote_model_name,
+            settings.remote_model_token,
+            settings.model_timeout_seconds,
+        )
     if settings.model_provider == "llamacpp":
         return LlamaCppProvider(settings.model_base_url, settings.model_name, settings.model_timeout_seconds)
     return OllamaProvider(settings.model_base_url, settings.model_name, settings.model_timeout_seconds)

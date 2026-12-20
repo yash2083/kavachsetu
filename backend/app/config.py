@@ -43,10 +43,14 @@ class Settings(BaseSettings):
     authorised_assessment_enabled: bool = False
 
     # Local inference only: a loopback address is enforced here, not just documented.
-    model_provider: Literal["none", "ollama", "llamacpp"] = "none"
+    model_provider: Literal["none", "ollama", "llamacpp", "hf_space"] = "none"
     model_name: str = "qwen2.5:1.5b"
     model_base_url: str = Field("http://127.0.0.1:11434", pattern=r"^http://(127\.0\.0\.1|localhost|ollama):\d+$")
     model_timeout_seconds: float = Field(60, gt=0, le=300)
+    # Optional remote Hugging Face Space endpoint (SYNTHETIC data only; HTTPS + Bearer token required).
+    remote_model_url: str = Field("", pattern=r"^(|https://[a-z0-9][a-z0-9-]*\.hf\.space)$")
+    remote_model_token: str = ""
+    remote_model_name: str = Field("Qwen/Qwen2.5-1.5B-Instruct", max_length=120)
     embedding_provider: Literal["none", "ollama"] = "none"
     embedding_model: str = "nomic-embed-text"
 
@@ -57,12 +61,17 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def _hosted_is_safe(self) -> "Settings":
         """A hosted copy refuses to start with a setting that is only acceptable on one machine."""
+        if self.model_provider == "hf_space":
+            if not self.remote_model_url or len(self.remote_model_token) < 16:
+                raise ValueError(
+                    "hf_space requires KAV_REMOTE_MODEL_URL (https://*.hf.space) and KAV_REMOTE_MODEL_TOKEN (16+ chars)"
+                )
         if self.hosted:
             if not self.cookie_secure:
                 raise ValueError("KAV_COOKIE_SECURE must be true in a hosted environment")
             if "database_url" not in self.model_fields_set:
                 raise ValueError("KAV_DATABASE_URL must be set in a hosted environment")
-            if self.model_provider != "none" or self.embedding_provider != "none" or self.dns_server:
+            if self.model_provider in ("ollama", "llamacpp") or self.embedding_provider != "none" or self.dns_server:
                 raise ValueError("The model and DNS settings are for local use only")
             if self.evidence_storage != "database":
                 raise ValueError("Hosted copies store evidence in the database")

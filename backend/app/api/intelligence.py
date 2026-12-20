@@ -379,7 +379,13 @@ def draft_remark(org_id: str, finding_id: str, ctx: Context = Depends(require("f
     }
     # Release the database before a call that may take a minute.
     ctx.db.commit()
-    result = remarks.draft(record, remarks.provider())
+    model = remarks.provider()
+    # Remote Spaces may only ever process invented SYNTHETIC records — never public-seed or live bank data.
+    if model is not None and getattr(model, "is_remote", False) and org.data_mode != "SYNTHETIC":
+        result = remarks.draft(record, None)
+        result["fallback_reason"] = "Remote model is restricted to SYNTHETIC data only"
+    else:
+        result = remarks.draft(record, model)
     row = Remark(
         id=new_id(),
         finding_id=f.id,

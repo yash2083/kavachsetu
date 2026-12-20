@@ -383,3 +383,125 @@ def test_redhat_deduplicates_colliding_entries(db):
     }
     state = feeds.ingest(db, "redhat", json.dumps(detail), "rh-detail")
     assert state.status == "ok" and state.record_count == 1
+
+
+def test_hf_space_settings_and_guard(monkeypatch):
+    from pydantic import ValidationError
+
+    # Missing URL or short token rejected.
+    monkeypatch.setenv("KAV_MODEL_PROVIDER", "hf_space")
+    with pytest.raises(ValidationError):
+        Settings()
+    monkeypatch.setenv("KAV_REMOTE_MODEL_URL", "http://my-space.hf.space")
+    monkeypatch.setenv("KAV_REMOTE_MODEL_TOKEN", "a" * 24)
+    with pytest.raises(ValidationError):
+        Settings()
+    monkeypatch.setenv("KAV_REMOTE_MODEL_URL", "https://evil.example")
+    with pytest.raises(ValidationError):
+        Settings()
+
+    # Valid HTTPS *.hf.space + 16+ char token accepted even in free-demo hosted mode.
+    monkeypatch.setenv("KAV_ENVIRONMENT", "free-demo")
+    monkeypatch.setenv("KAV_COOKIE_SECURE", "true")
+    monkeypatch.setenv("KAV_DATABASE_URL", "postgresql+psycopg://u:p@db/app")
+    monkeypatch.setenv("KAV_REMOTE_MODEL_URL", "https://yash2083-kavachsetu.hf.space")
+    monkeypatch.setenv("KAV_REMOTE_MODEL_TOKEN", "s" * 24)
+    s = Settings()
+    assert s.model_provider == "hf_space" and s.hosted is True
+
+    # Provider sends Bearer header, strips fenced JSON, validates through guard, and falls back when sleeping.
+    p = remarks.HfSpaceProvider("https://yash2083-kavachsetu.hf.space", "Qwen/Qwen2.5-1.5B-Instruct", "s" * 24, 10)
+
+    def fake_get(url, headers, timeout, trust_env):
+        assert url == "https://yash2083-kavachsetu.hf.space/health"
+        assert headers["Authorization"] == f"Bearer {'s' * 24}" and trust_env is False
+        return httpx.Response(200, request=httpx.Request("GET", url), json={"status": "ok"})
+
+    def fake_post(url, json, headers, timeout, trust_env):
+        assert url == "https://yash2083-kavachsetu.hf.space/v1/chat/completions"
+        assert headers["Authorization"] == f"Bearer {'s' * 24}" and trust_env is False
+        fenced = "```json\n" + __import__("json").dumps(GOOD) + "\n```"
+        return httpx.Response(
+            200,
+            request=httpx.Request("POST", url),
+            json={"choices": [{"message": {"content": fenced}}]},
+        )
+
+    monkeypatch.setattr(httpx, "get", fake_get)
+    monkeypatch.setattr(httpx, "post", fake_post)
+    assert p.health() == (True, "Qwen/Qwen2.5-1.5B-Instruct")
+    assert remarks.draft(RECORD, p)["source"] == "model"
+
+    def sleeping(url, json, headers, timeout, trust_env):
+        raise httpx.ReadTimeout("sleeping")
+
+    monkeypatch.setattr(httpx, "post", sleeping)
+    fb = remarks.draft(RECORD, p)
+    assert fb["source"] == "template" and "did not answer" in fb["fallback_reason"]
+
+
+def test_hf_space_refuses_non_synthetic_workspace(world, login, db, monkeypatch):
+    from app.config import get_settings
+    from app.models import Finding
+    from app.store import save_evidence
+
+    ev = save_evidence(
+        db,
+        organisation_id=world.seed.id,
+        scan_job_id=None,
+        evidence_type="public_seed_record",
+        source_name="notice",
+        source_reference="https://example.test/n",
+        collector="test",
+        source_class="PUBLIC_SOURCE",
+        content="public record",
+        at=utcnow(),
+    )
+    from app.models import Asset, new_id
+
+    asset = Asset(
+        id=new_id(),
+        organisation_id=world.seed.id,
+        asset_type="domain",
+        canonical_identifier="au.bank.in",
+        display_name="au.bank.in",
+        first_seen_at=utcnow(),
+        last_seen_at=utcnow(),
+        source_class="PUBLIC_SOURCE",
+    )
+    db.add(asset)
+    db.flush()
+    finding = Finding(
+        id=new_id(),
+        organisation_id=world.seed.id,
+        asset_id=asset.id,
+        finding_type="configuration",
+        key="missing-security-headers",
+        product="",
+        title="Missing headers",
+        severity="Low",
+        applicability="likely_applicable",
+        confidence="Medium",
+        assessment={"supporting": ["x"], "contradicting": [], "missing": ["m"], "steps": []},
+        assessment_hash="h",
+        recommendation="Fix headers.",
+        evidence_id=ev.id,
+        first_seen_at=utcnow(),
+        last_seen_at=utcnow(),
+    )
+    db.add(finding)
+    db.commit()
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "model_provider", "hf_space")
+    monkeypatch.setattr(settings, "remote_model_url", "https://yash2083-kavachsetu.hf.space")
+    monkeypatch.setattr(settings, "remote_model_token", "t" * 24)
+    called = []
+    monkeypatch.setattr(httpx, "post", lambda *a, **kw: called.append(a))
+
+    admin = login("admin")
+    reply = admin.post(org(world, f"/findings/{finding.id}/remarks", seed=True))
+    assert reply.status_code == 201, reply.text
+    data = reply.json()
+    assert called == [], "public-seed finding must never be sent to remote HF Space"
+    assert data["source"] == "template" and "SYNTHETIC data only" in data["fallback_reason"]
