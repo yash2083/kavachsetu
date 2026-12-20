@@ -25,6 +25,7 @@ from ..importers import (
 )
 from ..intel.refresh import refresh
 from ..models import (
+    AgentRun,
     AssessmentApproval,
     Asset,
     ControlFlag,
@@ -508,6 +509,10 @@ def emergency_stop(body: s.KillSwitchIn, ctx: Context = Depends(require("emergen
             job.status, job.control, job.finished_at = "stopped", "stop", utcnow()
             job.stop_reason = "EMERGENCY_STOP: The global emergency stop was engaged"
             ctx.db.add(ScanEvent(scan_job_id=job.id, kind="stopped", message=job.stop_reason))
+            cancelled += 1
+        for run in ctx.db.scalars(select(AgentRun).where(AgentRun.status.in_(("queued", "running")))):
+            run.status, run.finished_at = "cancelled", utcnow()
+            run.stop_reason = "EMERGENCY_STOP: The global emergency stop was engaged"
             cancelled += 1
     verb = "engaged" if body.enabled else "released"
     ctx.audit(

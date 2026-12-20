@@ -38,6 +38,10 @@ const TONES: Record<string, Tone> = {
   High: "good", Medium: "info", Low: "warning", Unverified: "neutral",
   // audit
   success: "good", denied: "serious", failure: "critical",
+  // agents
+  waiting_approval: "warning", blocked: "serious", allow: "good", deny: "serious",
+  ACCEPT: "good", DOWNGRADE: "warning", REJECT: "neutral", NEEDS_MORE_EVIDENCE: "warning",
+  CONFIRMED_BY_SAFE_CHECK: "good", NOT_CONFIRMED: "neutral", INCONCLUSIVE: "warning", BLOCKED_BY_POLICY: "serious",
 }; // prettier-ignore
 
 export function Shape({ tone }: { tone: Tone }) {

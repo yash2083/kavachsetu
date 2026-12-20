@@ -5,6 +5,7 @@ import { BrowserRouter, Link, Route, Routes } from "react-router";
 import { ErrorNotice, Loading, PageHeader } from "./components/ui";
 import { ApiError } from "./lib/api";
 import { WorkspaceProvider } from "./lib/session";
+import { AgentsPage } from "./pages/Agents";
 import { AssetPage, AssetsPage } from "./pages/Assets";
 import { ChokePointsPage, MonitoringPage, RemediationsPage, ReportPage, ReportsPage } from "./pages/Decisions";
 import { FindingPage, FindingsPage } from "./pages/Findings";
@@ -78,6 +79,7 @@ createRoot(document.getElementById("root")!).render(
                 <Route path="technologies" element={<TechnologiesPage />} />
                 <Route path="jobs" element={<JobsPage />} />
                 <Route path="jobs/:id" element={<JobPage />} />
+                <Route path="agents" element={<AgentsPage />} />
                 <Route path="evidence" element={<EvidencePage />} />
                 <Route path="findings" element={<FindingsPage />} />
                 <Route path="findings/:id" element={<FindingPage />} />

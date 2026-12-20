@@ -7,7 +7,7 @@ import { formatAge, label } from "../lib/format";
 import { useWorkspace } from "../lib/session";
 
 const NAVIGATION: { section: string; items: [string, string, string?][] }[] = [
-  { section: "Monitor", items: [["/", "Overview"], ["/findings", "Findings"], ["/monitoring", "Monitoring"], ["/jobs", "Discovery jobs"]] },
+  { section: "Monitor", items: [["/", "Overview"], ["/findings", "Findings"], ["/monitoring", "Monitoring"], ["/jobs", "Discovery jobs"], ["/agents", "Agent activity"]] },
   {
     section: "Inventory",
     items: [

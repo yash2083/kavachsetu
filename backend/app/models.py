@@ -610,3 +610,71 @@ class SavedView(Row):
     name: Mapped[str] = mapped_column(String(100))
     query: Mapped[str] = mapped_column(Text)
     hidden_columns: Mapped[list[Any]] = mapped_column(default=list)
+
+
+# --- multi-agent orchestration -----------------------------------------------------------------
+
+
+class AgentRun(Row):
+    """One bounded multi-agent investigation run. Every decision and tool call is recorded below."""
+
+    __tablename__ = "agent_runs"
+    organisation_id: Mapped[str] = org_fk()
+    scope_id: Mapped[str | None] = mapped_column(ForeignKey("scopes.id"), index=True)
+    approval_id: Mapped[str | None] = mapped_column(ForeignKey("assessment_approvals.id"), index=True)
+    # LOCAL_LAB | PASSIVE_INTELLIGENCE | AUTHORISED_ASSESSMENT | SIMULATED
+    mode: Mapped[str] = mapped_column(String(30), index=True)
+    # LAB_DEMO | BANK_PRIVATE
+    deployment_mode: Mapped[str] = mapped_column(String(20), default="LAB_DEMO")
+    objective: Mapped[str] = mapped_column(Text)
+    # queued | running | waiting_approval | completed | failed | blocked | cancelled
+    status: Mapped[str] = mapped_column(String(30), default="queued", index=True)
+    provider: Mapped[str] = mapped_column(String(40), default="none")
+    model: Mapped[str] = mapped_column(String(120), default="")
+    prompt_version: Mapped[str] = mapped_column(String(20), default="1.0")
+    use_llm: Mapped[bool] = mapped_column(Boolean, default=True)
+    max_steps: Mapped[int] = mapped_column(Integer, default=16)
+    steps_used: Mapped[int] = mapped_column(Integer, default=0)
+    plan: Mapped[list[Any]] = mapped_column(default=list)
+    summary: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    stop_reason: Mapped[str] = mapped_column(Text, default="")
+    requested_by: Mapped[str] = mapped_column(String(100))
+    started_at: Mapped[datetime | None]
+    finished_at: Mapped[datetime | None]
+
+
+class AgentStep(Row):
+    __tablename__ = "agent_steps"
+    run_id: Mapped[str] = mapped_column(ForeignKey("agent_runs.id"), index=True)
+    organisation_id: Mapped[str] = org_fk()
+    sequence: Mapped[int] = mapped_column(Integer)
+    agent_name: Mapped[str] = mapped_column(String(40), index=True)
+    # queued | running | waiting_approval | completed | failed | blocked
+    status: Mapped[str] = mapped_column(String(30))
+    verdict: Mapped[str] = mapped_column(String(40), default="")
+    summary: Mapped[str] = mapped_column(Text, default="")
+    input_refs: Mapped[list[Any]] = mapped_column(default=list)
+    output_data: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    evidence_ids: Mapped[list[Any]] = mapped_column(default=list)
+    error: Mapped[str] = mapped_column(Text, default="")
+    duration_ms: Mapped[int] = mapped_column(Integer, default=0)
+    started_at: Mapped[datetime]
+    finished_at: Mapped[datetime]
+
+
+class AgentToolCall(Row):
+    __tablename__ = "agent_tool_calls"
+    run_id: Mapped[str] = mapped_column(ForeignKey("agent_runs.id"), index=True)
+    step_id: Mapped[str] = mapped_column(ForeignKey("agent_steps.id"), index=True)
+    organisation_id: Mapped[str] = org_fk()
+    agent_name: Mapped[str] = mapped_column(String(40))
+    tool_name: Mapped[str] = mapped_column(String(60), index=True)
+    arguments: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    # allow | deny
+    policy_decision: Mapped[str] = mapped_column(String(10))
+    policy_code: Mapped[str] = mapped_column(String(60))
+    policy_reason: Mapped[str] = mapped_column(Text)
+    result_hash: Mapped[str] = mapped_column(String(64), default="")
+    result_summary: Mapped[str] = mapped_column(Text, default="")
+    evidence_ids: Mapped[list[Any]] = mapped_column(default=list)
+    duration_ms: Mapped[int] = mapped_column(Integer, default=0)

@@ -11,7 +11,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from starlette.exceptions import HTTPException
 
 from . import __version__, logs
-from .api import intelligence, inventory, operations
+from .api import agents, intelligence, inventory, operations
 from .api.deps import ApiError
 from .config import ROOT, get_settings
 from .models import new_id
@@ -103,6 +103,7 @@ async def database_error(request: Request, exc: SQLAlchemyError) -> JSONResponse
 app.include_router(operations.router)
 app.include_router(inventory.router)
 app.include_router(intelligence.router)
+app.include_router(agents.router)
 
 
 @app.get("/{path:path}", include_in_schema=False)

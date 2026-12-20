@@ -43,6 +43,8 @@ class Settings(BaseSettings):
     # Stays False unless an operator explicitly enables P3-J-gated external assessment locally.
     authorised_assessment_enabled: bool = False
 
+    # Deployment privacy boundary: LAB_DEMO permits sanitised Cloudflare Qwen; BANK_PRIVATE forbids external AI APIs.
+    deployment_mode: Literal["LAB_DEMO", "BANK_PRIVATE"] = "LAB_DEMO"
     # Local inference only: a loopback address is enforced here, not just documented.
     model_provider: Literal["none", "ollama", "llamacpp", "hf_space", "cloudflare_ai"] = "none"
     model_name: str = "qwen2.5:1.5b"
@@ -65,6 +67,11 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def _hosted_is_safe(self) -> "Settings":
         """A hosted copy refuses to start with a setting that is only acceptable on one machine."""
+        if self.deployment_mode == "BANK_PRIVATE" and self.model_provider in ("cloudflare_ai", "hf_space"):
+            raise ValueError(
+                "BANK_PRIVATE mode forbids external model providers (cloudflare_ai, hf_space); "
+                "use ollama, llamacpp, or none"
+            )
         if self.model_provider == "hf_space":
             if (
                 not re.fullmatch(r"https://[a-z0-9][a-z0-9-]*\.hf\.space", self.remote_model_url)
