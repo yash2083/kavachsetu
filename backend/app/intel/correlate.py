@@ -126,6 +126,19 @@ def configuration_findings(asset_type: str, name: str, attributes: dict[str, Any
                 "Ask the DNS owner to confirm the record and remove it if it is unused.",
             )
         )
+    tls_version = str(attributes.get("tls_version") or "")
+    if tls_version in ("TLSv1", "TLSv1.0", "TLSv1.1", "SSLv3"):
+        found.append(
+            Observation(
+                "weak-tls-version",
+                f"Deprecated protocol negotiated on {name}: {tls_version}",
+                "Medium",
+                "High",
+                f"The TLS handshake negotiated {tls_version}",
+                "Protocol support was checked with one handshake only.",
+                "Disable TLS 1.0/1.1 at the server or load balancer and require TLS 1.2 or 1.3.",
+            )
+        )
     return found
 
 

@@ -3,7 +3,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from app import scope_guard as sg
-from app.models import Scope
+from app.models import AssessmentApproval, Scope
 
 NOW = datetime(2026, 6, 1, 12, 0, tzinfo=UTC)
 
@@ -114,17 +114,73 @@ def test_method_and_emergency_stop():
     assert code(emergency_stop=True) == "EMERGENCY_STOP"
 
 
+def _valid_approval(scope: Scope) -> AssessmentApproval:
+    row = AssessmentApproval(
+        organisation_id="org1",
+        name="Approved test",
+        reference="AUTH-REF-1",
+        status="approved",
+        scope_type=scope.scope_type,
+        hosts=scope.hosts,
+        approved_ips=scope.approved_ips,
+        ports=scope.ports,
+        url_prefixes=scope.url_prefixes,
+        prohibited_paths=scope.prohibited_paths,
+        allowed_methods=scope.allowed_methods,
+        allowed_categories=["http_metadata", "crawl", "js_parse", "api_spec"],
+        max_requests_per_job=100,
+        max_requests_per_day=500,
+        min_delay_ms=100,
+        max_depth=2,
+        window_start="",
+        window_end="",
+        starts_at=NOW - timedelta(hours=1),
+        expires_at=NOW + timedelta(days=7),
+        source_addresses="203.0.113.10",
+        emergency_contact="secops@approved.example",
+        stop_conditions="Stop immediately on 403, 429, 5xx or latency spikes.",
+        production_exploitation_excluded=True,
+        authenticated_testing_allowed=False,
+        third_parties_included=False,
+        checklist={item: "Confirmed in AUTH-REF-1" for item in sg.APPROVAL_CHECKLIST_ITEMS},
+        requested_by="analyst",
+        requested_by_role="security_analyst",
+        approved_by="admin",
+        approved_by_role="platform_admin",
+    )
+    row.document_hash = sg.approval_digest(row)
+    return row
+
+
 def test_future_authorised_scope_rules(monkeypatch):
-    """The non-lab address rules are verified now, although the feature stays disabled."""
+    """Non-lab scopes stay denied without a valid two-person P3-J approval even if enabled."""
     monkeypatch.setattr(sg, "AUTHORISED_ASSESSMENT_AVAILABLE", True)
-    scope = make(scope_type="AUTHORISED_LOW_IMPACT", hosts=[{"host": "approved.example"}], approved_ips=[])
+    scope = make(
+        organisation_id="org1",
+        scope_type="AUTHORISED_LOW_IMPACT",
+        hosts=[{"host": "approved.example"}],
+        approved_ips=[],
+        allowed_categories=["http_metadata", "crawl", "js_parse", "api_spec"],
+        max_requests_per_job=50,
+        max_requests_per_day=200,
+        min_delay_ms=500,
+    )
     url = "http://approved.example:3000/"
-    assert code(url, scope, answers=["93.184.216.34"]) == "OK"
+    # Fail-closed when no approval record is attached.
+    assert code(url, scope, answers=["93.184.216.34"]) == "APPROVAL_RECORD_MISSING"
+    approval = _valid_approval(scope)
+    assert code(url, scope, answers=["93.184.216.34"], approval=approval) == "OK"
     for private in ("127.0.0.1", "10.1.1.1", "192.168.0.1", "::1", "169.254.1.1"):
-        assert code(url, scope, answers=[private]) == "SPECIAL_ADDRESS"
-    assert code(url, scope, answers=["169.254.169.254"]) == "METADATA_ADDRESS"
-    assert code(url, scope, answers=["93.184.216.34"], category="endpoint_verification") == "LAB_ONLY_CATEGORY"
+        assert code(url, scope, answers=[private], approval=approval) == "SPECIAL_ADDRESS"
+    assert code(url, scope, answers=["169.254.169.254"], approval=approval) == "METADATA_ADDRESS"
+    assert (
+        code(url, scope, answers=["93.184.216.34"], category="endpoint_verification", approval=approval)
+        == "CATEGORY_NOT_APPROVED"
+    )
     assert sg.check_profile(scope, "LAB_ACTIVE_TEST").code == "LAB_ONLY_PROFILE"
+    # Self-approval is always refused.
+    approval.approved_by = approval.requested_by
+    assert code(url, scope, answers=["93.184.216.34"], approval=approval) == "SELF_APPROVAL_FORBIDDEN"
 
 
 def test_profiles():

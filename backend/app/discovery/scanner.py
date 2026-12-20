@@ -279,6 +279,8 @@ class Scanner:
             ownership_status="attributed",
             ownership_confidence="High",
         )
+        if response.url.scheme == "https":
+            self._tls(site, root)
         address = self._asset(
             "ip_address",
             response.ip,
@@ -313,6 +315,72 @@ class Scanner:
         expected = [h for h in EXPECTED_HEADERS if h not in response.headers]
         # HSTS has no meaning on plain HTTP, so its absence there is not an observation.
         return [h for h in expected if h != "strict-transport-security" or response.url.scheme == "https"]
+
+    def _tls(self, site: Asset, url: str) -> None:
+        obs = self.client.probe_tls(url)
+        if obs is None:
+            return
+        lines = [
+            f"TLS: {obs.host}:{obs.port}",
+            f"Protocol: {obs.tls_version}",
+            f"Cipher: {obs.cipher_name} ({obs.cipher_bits} bits)",
+            f"Verified: {obs.verified}",
+            f"SHA-256: {obs.sha256_fingerprint}",
+        ]
+        if obs.issuer_cn:
+            lines.append(f"Issuer: {obs.issuer_cn}")
+        if obs.not_after:
+            lines.append(f"Valid until: {obs.not_after}")
+        if obs.verify_error:
+            lines.append(f"Verify error: {obs.verify_error}")
+        evidence = save_evidence(
+            self.db,
+            organisation_id=self.job.organisation_id,
+            scan_job_id=self.job.id,
+            evidence_type="tls_certificate",
+            source_name="scan:tls_certificate",
+            source_reference=f"tls://{obs.host}:{obs.port}",
+            collector="kavachsetu-scanner/0.1",
+            source_class=self.source_class,
+            content="\n".join(lines),
+            at=utcnow(),
+        )
+        site.attributes = site.attributes | {
+            "tls_version": obs.tls_version,
+            "tls_cipher": obs.cipher_name,
+            "tls_verified": obs.verified,
+        }
+        ident = f"serial:{obs.serial_number}" if obs.serial_number else f"sha256:{obs.sha256_fingerprint}"
+        cert_attrs: dict[str, Any] = {
+            "tls_version": obs.tls_version,
+            "cipher": obs.cipher_name,
+            "verified": obs.verified,
+            "sha256": obs.sha256_fingerprint,
+        }
+        if obs.issuer_cn:
+            cert_attrs["issuer"] = obs.issuer_cn
+        if obs.not_before:
+            cert_attrs["not_before"] = obs.not_before
+        if obs.not_after:
+            cert_attrs["not_after"] = obs.not_after
+        if obs.san_names:
+            cert_attrs["names"] = obs.san_names
+        if obs.verify_error:
+            cert_attrs["verify_error"] = obs.verify_error
+        cert = self._asset(
+            "certificate",
+            ident,
+            evidence,
+            cert_attrs,
+            display_name=obs.subject_cn or obs.host,
+            ownership_status="attributed",
+            ownership_confidence="High" if obs.verified else "Medium",
+        )
+        upsert_relationship(
+            self.db, site, cert, evidence, kind="serves_certificate", basis="observed", confidence="High"
+        )
+        self.state["relationships"][f"{site.canonical_identifier} serves_certificate {ident}"] = {"basis": "observed"}
+        self.db.commit()
 
     @staticmethod
     def _loose_scripts(response: Response, page: parsers.Page) -> list[str]:

@@ -133,8 +133,10 @@ function Explorer({ view, snapshot, onSnapshot }: { view: GraphView; snapshot: s
             {LEGEND.map(([type, text]) => <span key={type} className="status"><Symbol type={type} /> {text}</span>)}
             <span className="status"><svg width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="5" fill="none" stroke="#f18a59" strokeWidth="3" /></svg> Has open findings</span>
             <span className="status"><svg width="26" height="8" aria-hidden="true"><path d="M0 4h26" stroke="#93a2b1" strokeWidth="2" /></svg> Observed</span>
-            <span className="status"><svg width="26" height="8" aria-hidden="true"><path d="M0 4h26" stroke="#93a2b1" strokeWidth="2" strokeDasharray="5 4" /></svg> Inferred</span>
-            <span className="status"><svg width="26" height="8" aria-hidden="true"><path d="M0 4h26" stroke="#fbb315" strokeWidth="4" /></svg> Selected path</span>
+            <span className="status"><svg width="26" height="8" aria-hidden="true"><path d="M0 4h26" stroke="#93a2b1" strokeWidth="2" strokeDasharray="5 4" /></svg> Inferred relationship</span>
+            <span className="status"><svg width="26" height="8" aria-hidden="true"><path d="M0 4h26" stroke="#fbb315" strokeWidth="4" /></svg> Simulated attack path</span>
+            <span className="status"><svg width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="5" fill="#6cb0f0" /></svg> Solid: live verified</span>
+            <span className="status"><svg width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="5" fill="none" stroke="#6cb0f0" strokeWidth="2" strokeDasharray="3 2" /></svg> Dashed: passive / not live verified</span>
           </div>
         </div>
         <Panel title={node ? "Selected item" : "Details"}>
@@ -169,6 +171,8 @@ function NodeDetail({ node, edges, byId, onSelect, focus, setFocus }: { node: Gr
       {node.severity && <Severity value={node.severity} />}
       {node.criticality && <p>Criticality: {node.criticality}</p>}
       {node.environment && <p>Environment: {node.environment}</p>}
+      {node.source_class && <p>Provenance: {label(node.source_class)}</p>}
+      {node.live_verified !== undefined && <p>Verification: {node.live_verified ? "Live verified" : "Passive — not live verified"}</p>}
       <p className="row"><Link to={node.link}>Open record</Link><label><input type="checkbox" checked={focus} onChange={(e) => setFocus(e.target.checked)} /> Only show neighbours</label></p>
       <div><h3>Connections ({near.length})</h3>
         <ul className="stack-s small">{near.slice(0, 25).map((e) => {
@@ -191,11 +195,15 @@ function Canvas({ flagged, nodes, edges, route, routeEdges, selected, onSelect }
     const cy = cytoscape({
       container: holder.current,
       elements: [
-        ...nodes.map((n) => ({ data: { id: n.id, label: n.label.replace(/^https?:\/\//, ""), shape: STYLE[n.type]?.[0] ?? "ellipse", color: STYLE[n.type]?.[1] ?? "#93a2b1" }, classes: flagged.has(n.id) ? "flagged" : "" })),
+        ...nodes.map((n) => ({
+          data: { id: n.id, label: n.label.replace(/^https?:\/\//, ""), shape: STYLE[n.type]?.[0] ?? "ellipse", color: STYLE[n.type]?.[1] ?? "#93a2b1" },
+          classes: [flagged.has(n.id) ? "flagged" : "", n.live_verified === false ? "passive" : ""].filter(Boolean).join(" "),
+        })),
         ...edges.map((e) => ({ data: { id: e.id, source: e.source, target: e.target, line: e.basis === "inferred" ? "dashed" : "solid" } })),
       ],
       style: [
         { selector: "node", style: { shape: "data(shape)" as never, "background-color": "data(color)", label: "data(label)", color: "#e6ebf0", "font-size": 15, "text-valign": "bottom", "text-margin-y": 5, width: 30, height: 30, "min-zoomed-font-size": 6, "text-outline-color": "#151c24", "text-outline-width": 2, "text-max-width": "190px", "text-wrap": "ellipsis" } },
+        { selector: ".passive", style: { "border-style": "dashed", "border-color": "#93a2b1", "border-width": 2, "background-opacity": 0.65 } },
         { selector: "edge", style: { width: 1.5, "line-color": "#5f7183", "line-style": "data(line)" as never, "target-arrow-color": "#5f7183", "target-arrow-shape": "triangle", "arrow-scale": 0.8, "curve-style": "bezier" } },
         { selector: ".flagged", style: { "border-color": "#f18a59", "border-width": 4 } },
         { selector: ".route", style: { "line-color": "#fbb315", "target-arrow-color": "#fbb315", width: 4, "border-color": "#fbb315", "border-width": 3 } },

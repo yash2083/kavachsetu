@@ -39,6 +39,8 @@ class Settings(BaseSettings):
     evidence_retention_days: int = Field(180, ge=1)
     evidence_storage: Literal["database", "local_file"] = "database"
     evidence_dir: str = ""
+    # Stays False unless an operator explicitly enables P3-J-gated external assessment locally.
+    authorised_assessment_enabled: bool = False
 
     # Local inference only: a loopback address is enforced here, not just documented.
     model_provider: Literal["none", "ollama", "llamacpp"] = "none"
@@ -64,6 +66,8 @@ class Settings(BaseSettings):
                 raise ValueError("The model and DNS settings are for local use only")
             if self.evidence_storage != "database":
                 raise ValueError("Hosted copies store evidence in the database")
+            if self.authorised_assessment_enabled:
+                raise ValueError("Authorised external assessment is disabled in hosted environments")
         return self
 
     def resolved_evidence_dir(self) -> Path:

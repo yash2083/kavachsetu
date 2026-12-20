@@ -27,14 +27,15 @@ const NAVIGATION: { section: string; items: [string, string, string?][] }[] = [
   },
   {
     section: "Control",
-    items: [["/import", "Import", "data.import"], ["/feeds", "Intelligence sources"], ["/scopes", "Scope and controls"], ["/audit", "Audit trail", "audit.read"], ["/health", "System health"]],
+    items: [["/import", "Import", "data.import"], ["/feeds", "Intelligence sources"], ["/scopes", "Scope and controls"], ["/approvals", "Approvals (P3-J)"], ["/audit", "Audit trail", "audit.read"], ["/health", "System health"]],
   },
 ]; // prettier-ignore
 
 const MODES: Record<string, [string, string]> = {
-  LOCAL_LAB: ["LOCAL LAB", "Isolated test data from a vulnerable app on this machine. Not bank data."],
+  LOCAL_LAB: ["LOCAL LAB", "Full active discovery against owned, isolated lab infrastructure. Not bank data."],
   SYNTHETIC: ["SIMULATED DATA", "An invented bank for demonstrations. No host, vendor or indicator here is real."],
-  PUBLIC_SEED: ["PUBLIC SEED DATA: NOT LIVE VERIFIED", "Public records with sources. Assessment is disabled and these assets are never contacted."],
+  PUBLIC_SEED: ["PASSIVE INTELLIGENCE · NOT LIVE VERIFIED", "Public records, CT logs, DNS and ASN exports. Active scanning is disabled and targets are never contacted."],
+  AUTHORISED_ASSESSMENT: ["AUTHORISED ASSESSMENT (P3-J GATED)", "External assessment allowed only with a valid two-person signed approval, expiry, kill switch and server opt-in."],
 };
 
 export function Shell() {

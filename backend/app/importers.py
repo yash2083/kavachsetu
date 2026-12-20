@@ -544,3 +544,120 @@ def import_networks(db: Session, org: Organisation, text: str, actor: str) -> di
     if not networks:
         raise ImportRejected("No valid network records")
     return _finish(db, job, {"dataset": "Network registry", "imported": updated, "rejected": rejected})
+
+
+class DnsRecordInput(BaseModel):
+    """One passively obtained DNS record (never resolved live during import)."""
+
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(min_length=1, max_length=253)
+    record_type: Literal["A", "AAAA", "CNAME", "MX", "NS", "TXT"]
+    value: str = Field(min_length=1, max_length=1000)
+    cname_resolves: bool | None = None
+    source_name: str = Field(min_length=3, max_length=200)
+    source_url: str = Field(min_length=8, max_length=1000)
+    collected_on: date
+    confidence: Confidence = "Medium"
+
+    @field_validator("source_url")
+    @classmethod
+    def _dns_source(cls, value: str) -> str:
+        if not value.startswith(("https://", "http://", "fixture:")):
+            raise ValueError("must be an http(s) URL or fixture: reference")
+        return value
+
+
+def import_dns_records(db: Session, org: Organisation, text: str, actor: str) -> dict[str, Any]:
+    """Correlate passive DNS exports with candidate assets without sending any DNS query."""
+    rows = _load(text)
+    if not isinstance(rows, list) or not 0 < len(rows) <= 5000:
+        raise ImportRejected("Expected a JSON list of 1 to 5000 DNS records")
+    job = _job(db, org, actor, {})
+    source_class = "PUBLIC_SOURCE" if org.data_mode == "PUBLIC_SEED" else "SIMULATED"
+    imported, rejected = 0, []
+    for index, raw in enumerate(rows):
+        try:
+            record = DnsRecordInput.model_validate(raw)
+            host = normalise_host(record.name)
+            if parse_ip(host):
+                raise InvalidTarget("DNS owner name must be a hostname, not an IP")
+        except (ValidationError, InvalidTarget) as exc:
+            detail = exc.errors()[0]["msg"] if isinstance(exc, ValidationError) else str(exc)
+            rejected.append({"index": index, "reason": detail})
+            continue
+        at = datetime.combine(record.collected_on, time(), UTC)
+        evidence = save_evidence(
+            db,
+            organisation_id=org.id,
+            scan_job_id=job.id,
+            evidence_type="dns_response",
+            source_name=record.source_name,
+            source_reference=record.source_url,
+            collector="dns-import/0.1",
+            source_class=source_class,
+            content=record.model_dump_json(indent=2),
+            at=at,
+        )
+        attrs: dict[str, Any] = {record.record_type.lower(): [redact(record.value)[0][:253]]}
+        target_host = ""
+        if record.record_type in ("CNAME", "MX", "NS"):
+            try:
+                target_host = normalise_host(record.value.rstrip("."))
+            except InvalidTarget:
+                rejected.append({"index": index, "reason": f"Invalid {record.record_type} target"})
+                continue
+            attrs[record.record_type.lower()] = target_host if record.record_type == "CNAME" else [target_host]
+            if record.record_type == "CNAME" and record.cname_resolves is not None:
+                attrs["cname_resolves"] = record.cname_resolves
+        elif record.record_type in ("A", "AAAA"):
+            addr = parse_ip(record.value)
+            if addr is None:
+                rejected.append({"index": index, "reason": "Invalid IP address value"})
+                continue
+            attrs[record.record_type.lower()] = [str(addr)]
+            target_host = str(addr)
+
+        asset = upsert_asset(
+            db,
+            organisation_id=org.id,
+            asset_type="domain" if host.count(".") == 1 else "subdomain",
+            identifier=host,
+            evidence=evidence,
+            attributes=attrs,
+            confidence=record.confidence,
+            live=False,
+        )
+        if record.record_type in ("A", "AAAA") and target_host:
+            ip_asset = upsert_asset(
+                db,
+                organisation_id=org.id,
+                asset_type="ip_address",
+                identifier=target_host,
+                evidence=evidence,
+                attributes={"family": 6 if ":" in target_host else 4},
+                confidence=record.confidence,
+                live=False,
+            )
+            upsert_relationship(
+                db, asset, ip_asset, evidence, kind="hosted_on", basis="observed", confidence=record.confidence
+            )
+        elif record.record_type in ("CNAME", "MX", "NS") and target_host and target_host != host:
+            rel_kind = {"CNAME": "alias_of", "MX": "mail_handled_by", "NS": "dns_served_by"}[record.record_type]
+            other = upsert_asset(
+                db,
+                organisation_id=org.id,
+                asset_type="external_host",
+                identifier=target_host,
+                evidence=evidence,
+                attributes={},
+                confidence=record.confidence,
+                live=False,
+                ownership_status="third_party_candidate",
+            )
+            upsert_relationship(
+                db, asset, other, evidence, kind=rel_kind, basis="observed", confidence=record.confidence
+            )
+        imported += 1
+    if not imported:
+        raise ImportRejected("No valid DNS records: " + "; ".join(str(r["reason"]) for r in rejected[:3]))
+    return _finish(db, job, {"dataset": "Passive DNS export", "imported": imported, "rejected": rejected})

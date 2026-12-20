@@ -2,21 +2,36 @@
 
 Collectors receive a `Decision` carrying the exact IP that was checked and must connect to that IP,
 so a second DNS answer (rebinding) cannot move an approved request somewhere else.
+
+External scopes (`AUTHORISED_LOW_IMPACT`, `AUTHORISED_ACTIVE_TEST`) additionally require BOTH:
+  1. Server flag `KAV_AUTHORISED_ASSESSMENT_ENABLED=true` (always False in hosted demos).
+  2. A valid, unexpired, untampered P3-J two-person `AssessmentApproval` record covering the scope.
 """
 
+import hashlib
 import ipaddress
+import json
 import socket
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Any
 
 from .config import get_settings
-from .models import Scope
+from .models import AssessmentApproval, Scope
 from .normalise import InvalidTarget, IPAddress, ParsedUrl, host_matches, parse_ip, parse_url
 
 SCOPE_TYPES = ("LAB", "PUBLIC_SEED", "PASSIVE_ONLY", "AUTHORISED_LOW_IMPACT", "AUTHORISED_ACTIVE_TEST")
 NO_TRAFFIC_SCOPES = {"PUBLIC_SEED", "PASSIVE_ONLY"}
 AUTHORISED_SCOPES = {"AUTHORISED_LOW_IMPACT", "AUTHORISED_ACTIVE_TEST"}
+
+# Canonical three operating modes (+ SYNTHETIC for demonstration workspaces).
+OPERATING_MODES: dict[str, str] = {
+    "LOCAL_LAB": "LOCAL_LAB",
+    "PUBLIC_SEED": "PASSIVE_INTELLIGENCE",
+    "AUTHORISED_ASSESSMENT": "AUTHORISED_ASSESSMENT",
+    "SYNTHETIC": "SIMULATED",
+}
 
 LOW_IMPACT = ("http_metadata", "crawl", "js_parse", "api_spec")
 # Runs when the scope allows it, a resolver is configured and the host is a name.
@@ -29,10 +44,29 @@ PROFILES: dict[str, tuple[str, ...]] = {
     "LAB_ACTIVE_TEST": LOW_IMPACT + ACTIVE,
 }
 
+# The 15 mandatory attestation items from docs/AU_PILOT_APPROVAL.md (P3-J).
+APPROVAL_CHECKLIST_ITEMS: tuple[str, ...] = (
+    "written_authorisation",
+    "exact_targets",
+    "third_party_boundary",
+    "permitted_methods",
+    "prohibited_paths",
+    "rate_limits_and_budget",
+    "testing_window",
+    "source_addresses",
+    "emergency_contact",
+    "stop_conditions",
+    "data_handling",
+    "authenticated_testing_confirmed",
+    "mobile_analysis_confirmed",
+    "no_production_exploitation",
+    "validity_dates",
+)
+
 METADATA_IPS = {ipaddress.ip_address(ip) for ip in ("169.254.169.254", "100.100.100.200", "fd00:ec2::254")}
 METADATA_HOSTS = {"metadata.google.internal", "metadata", "instance-data"}
 
-# Non-lab assessment needs the written-approval workflow (P3-J), which does not exist yet.
+# Stays False by default; even when flipped or enabled via env, a valid two-person P3-J approval is required.
 AUTHORISED_ASSESSMENT_AVAILABLE = False
 
 Resolver = Callable[[str, int], list[str]]
@@ -62,9 +96,97 @@ def _in_window(now: datetime, start: str, end: str) -> bool:
     return start <= clock < end if start <= end else (clock >= start or clock < end)
 
 
-def check_scope_state(scope: Scope, now: datetime, emergency_stop: bool) -> Decision:
+def approval_digest(approval: AssessmentApproval) -> str:
+    """Canonical SHA-256 over the signed parameters of a P3-J approval record."""
+    payload: dict[str, Any] = {
+        "organisation_id": approval.organisation_id,
+        "name": approval.name,
+        "reference": approval.reference,
+        "scope_type": approval.scope_type,
+        "hosts": approval.hosts,
+        "approved_ips": approval.approved_ips,
+        "ports": approval.ports,
+        "url_prefixes": approval.url_prefixes,
+        "prohibited_paths": approval.prohibited_paths,
+        "allowed_methods": approval.allowed_methods,
+        "allowed_categories": approval.allowed_categories,
+        "max_requests_per_job": approval.max_requests_per_job,
+        "max_requests_per_day": approval.max_requests_per_day,
+        "min_delay_ms": approval.min_delay_ms,
+        "max_depth": approval.max_depth,
+        "window_start": approval.window_start,
+        "window_end": approval.window_end,
+        "starts_at": approval.starts_at.isoformat(),
+        "expires_at": approval.expires_at.isoformat(),
+        "source_addresses": approval.source_addresses,
+        "emergency_contact": approval.emergency_contact,
+        "stop_conditions": approval.stop_conditions,
+        "production_exploitation_excluded": approval.production_exploitation_excluded,
+        "authenticated_testing_allowed": approval.authenticated_testing_allowed,
+        "third_parties_included": approval.third_parties_included,
+        "checklist": approval.checklist,
+    }
+    return hashlib.sha256(json.dumps(payload, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def check_approval_record(approval: AssessmentApproval | None, scope: Scope | None, now: datetime) -> Decision:
+    """Verify a P3-J two-person approval record deterministically."""
+    if approval is None:
+        return deny("APPROVAL_RECORD_MISSING", "No signed P3-J approval record is attached to this scope")
+    if scope is not None and approval.organisation_id != scope.organisation_id:
+        return deny("APPROVAL_ORG_MISMATCH", "Approval record belongs to a different workspace")
+    if approval.status != "approved":
+        return deny("APPROVAL_NOT_APPROVED", f"Approval record status is {approval.status}, not approved")
+    if not approval.requested_by or not approval.approved_by:
+        return deny("APPROVAL_INCOMPLETE", "Both requester and second approver identities are required")
+    if approval.requested_by == approval.approved_by:
+        return deny("SELF_APPROVAL_FORBIDDEN", "Requester and approver must be two different people")
+    if not approval.production_exploitation_excluded:
+        return deny("EXPLOITATION_NOT_EXCLUDED", "Approval must explicitly exclude production exploitation")
+    missing = [item for item in APPROVAL_CHECKLIST_ITEMS if not str((approval.checklist or {}).get(item, "")).strip()]
+    if missing:
+        return deny("APPROVAL_CHECKLIST_INCOMPLETE", f"Approval checklist missing: {', '.join(missing[:4])}")
+    if approval.document_hash != approval_digest(approval):
+        return deny("APPROVAL_HASH_MISMATCH", "Approval record no longer matches its signed hash")
+    if now < approval.starts_at:
+        return deny("APPROVAL_NOT_STARTED", "The approval period has not started")
+    if now >= approval.expires_at:
+        return deny("APPROVAL_EXPIRED", "The signed approval has expired")
+    if scope is not None:
+        if approval.scope_type != scope.scope_type:
+            return deny("APPROVAL_SCOPE_MISMATCH", "Scope type exceeds the signed approval")
+        for entry in scope.hosts:
+            covered = any(
+                host_matches(entry["host"], a["host"], bool(a.get("include_subdomains", False)))
+                and (not entry.get("include_subdomains") or bool(a.get("include_subdomains", False)))
+                for a in approval.hosts
+            )
+            if not covered:
+                return deny("APPROVAL_SCOPE_MISMATCH", f"Host {entry['host']} is not covered by the approval")
+        if not set(scope.ports) <= set(approval.ports):
+            return deny("APPROVAL_SCOPE_MISMATCH", "Scope ports exceed the signed approval")
+        if not set(scope.allowed_methods) <= set(approval.allowed_methods):
+            return deny("APPROVAL_SCOPE_MISMATCH", "Scope methods exceed the signed approval")
+        if not set(scope.allowed_categories) <= set(approval.allowed_categories):
+            return deny("APPROVAL_SCOPE_MISMATCH", "Scope check categories exceed the signed approval")
+        if scope.max_requests_per_job > approval.max_requests_per_job:
+            return deny("APPROVAL_SCOPE_MISMATCH", "Scope job request budget exceeds the signed approval")
+        if scope.max_requests_per_day > approval.max_requests_per_day:
+            return deny("APPROVAL_SCOPE_MISMATCH", "Scope daily request budget exceeds the signed approval")
+        if scope.min_delay_ms < approval.min_delay_ms:
+            return deny("APPROVAL_SCOPE_MISMATCH", "Scope delay is faster than the signed approval allows")
+    return Decision(True, "OK", "Signed P3-J two-person approval is valid")
+
+
+def check_scope_state(
+    scope: Scope,
+    now: datetime,
+    emergency_stop: bool,
+    approval: AssessmentApproval | None = None,
+) -> Decision:
     """Is this scope allowed to produce any traffic at all right now?"""
-    if get_settings().hosted:
+    settings = get_settings()
+    if settings.hosted:
         return deny("HOSTED_ENVIRONMENT", "Scanning is only available on the local machine")
     if emergency_stop:
         return deny("EMERGENCY_STOP", "The global emergency stop is engaged")
@@ -76,8 +198,12 @@ def check_scope_state(scope: Scope, now: datetime, emergency_stop: bool) -> Deci
         return deny("PASSIVE_SCOPE", "This scope holds public or passive records and never permits traffic")
     if scope.scope_type not in SCOPE_TYPES:
         return deny("SCOPE_NOT_ACTIVE", "Unknown scope type")
-    if scope.scope_type in AUTHORISED_SCOPES and not AUTHORISED_ASSESSMENT_AVAILABLE:
-        return deny("ASSESSMENT_DISABLED", "Assessment outside the local lab is disabled in this release")
+    if scope.scope_type in AUTHORISED_SCOPES:
+        if not (AUTHORISED_ASSESSMENT_AVAILABLE or settings.authorised_assessment_enabled):
+            return deny("ASSESSMENT_DISABLED", "Assessment outside the local lab is disabled in this release")
+        verdict = check_approval_record(approval, scope, now)
+        if not verdict.allowed:
+            return verdict
     if not scope.authorisation_reference:
         return deny("APPROVAL_MISSING", "The scope has no authorisation reference")
     if now < scope.starts_at:
@@ -142,9 +268,10 @@ def check_request(
     now: datetime,
     emergency_stop: bool = False,
     resolver: Resolver = system_resolver,
+    approval: AssessmentApproval | None = None,
 ) -> Decision:
     """Full check, run immediately before every request and for every redirect hop."""
-    state = check_scope_state(scope, now, emergency_stop)
+    state = check_scope_state(scope, now, emergency_stop, approval=approval)
     if not state.allowed:
         return state
     if category not in CATEGORIES or category not in scope.allowed_categories:

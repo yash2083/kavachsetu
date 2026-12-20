@@ -81,7 +81,8 @@ def build(db: Session, org_id: str) -> dict[str, Any]:
     for a in assets:
         node(
             a.id, a.asset_type, a.display_name, environment=a.environment, criticality=levels[a.id],
-            ownership=a.ownership_status, live_verified=a.live_verified, link=f"/assets/{a.id}",
+            ownership=a.ownership_status, live_verified=a.live_verified, source_class=a.source_class,
+            link=f"/assets/{a.id}",
         )  # fmt: skip
     for party in db.scalars(
         select(ThirdParty).where(ThirdParty.organisation_id == org_id, ThirdParty.identity != "rejected")

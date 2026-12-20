@@ -4,7 +4,7 @@ export type Json = Record<string, unknown>;
 export type Page<T> = { items: T[]; total: number; page: number; page_size: number };
 
 export type Session = { username: string; role: string; permissions: string[]; csrf_token: string; expires_at: string };
-export type Organisation = { id: string; name: string; description: string; data_mode: string };
+export type Organisation = { id: string; name: string; description: string; data_mode: string; operating_mode?: string };
 
 export type Asset = {
   id: string;
@@ -161,6 +161,7 @@ export type JobDetail = Job & {
 };
 export type Scope = {
   id: string;
+  approval_id?: string | null;
   name: string;
   scope_type: string;
   hosts: { host: string; include_subdomains: boolean }[];
@@ -199,6 +200,54 @@ export type Preview = {
   authorisation_reference: string;
   expires_at: string;
   limits: Limits;
+};
+export type Approval = {
+  id: string;
+  organisation_id: string;
+  name: string;
+  reference: string;
+  status: string;
+  scope_type: string;
+  hosts: { host: string; include_subdomains: boolean }[];
+  approved_ips: string[];
+  ports: number[];
+  allowed_methods: string[];
+  allowed_categories: string[];
+  max_requests_per_job: number;
+  max_requests_per_day: number;
+  min_delay_ms: number;
+  max_depth: number;
+  window_start: string;
+  window_end: string;
+  starts_at: string;
+  expires_at: string;
+  source_addresses: string;
+  emergency_contact: string;
+  stop_conditions: string;
+  production_exploitation_excluded: boolean;
+  authenticated_testing_allowed: boolean;
+  third_parties_included: boolean;
+  checklist: Record<string, string>;
+  document_hash: string;
+  requested_by: string;
+  requested_by_role: string;
+  requested_at: string;
+  approved_by: string;
+  approved_by_role: string;
+  approved_at: string | null;
+  decision_reason: string;
+  revoked_by: string;
+  revoked_at: string | null;
+  revoke_reason: string;
+  valid: boolean;
+  validity_code: string;
+  validity_reason: string;
+};
+export type ApprovalsResponse = {
+  server_enabled: boolean;
+  hosted: boolean;
+  checklist_items: string[];
+  items: Approval[];
 };
 export type AuditEvent = {
   id: string;

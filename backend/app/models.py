@@ -33,7 +33,7 @@ class Organisation(Row):
     __tablename__ = "organisations"
     name: Mapped[str] = mapped_column(String(200), unique=True)
     description: Mapped[str] = mapped_column(Text, default="")
-    # LOCAL_LAB or PUBLIC_SEED: drives the operating-mode banner and never mixes in one workspace.
+    # LOCAL_LAB | PUBLIC_SEED | AUTHORISED_ASSESSMENT | SYNTHETIC
     data_mode: Mapped[str] = mapped_column(String(30))
 
 
@@ -65,9 +65,55 @@ class LoginFailure(Row):
     key: Mapped[str] = mapped_column(String(200), index=True)
 
 
+class AssessmentApproval(Row):
+    """P3-J signed, two-person written approval record for external assessment scopes."""
+
+    __tablename__ = "assessment_approvals"
+    organisation_id: Mapped[str] = org_fk()
+    name: Mapped[str] = mapped_column(String(200))
+    reference: Mapped[str] = mapped_column(String(200))
+    # pending_second_approval | approved | rejected | revoked
+    status: Mapped[str] = mapped_column(String(30), default="pending_second_approval", index=True)
+    scope_type: Mapped[str] = mapped_column(String(40))
+    hosts: Mapped[list[Any]]
+    approved_ips: Mapped[list[Any]] = mapped_column(default=list)
+    ports: Mapped[list[Any]] = mapped_column(default=list)
+    url_prefixes: Mapped[list[Any]] = mapped_column(default=list)
+    prohibited_paths: Mapped[list[Any]] = mapped_column(default=list)
+    allowed_methods: Mapped[list[Any]] = mapped_column(default=list)
+    allowed_categories: Mapped[list[Any]] = mapped_column(default=list)
+    max_requests_per_job: Mapped[int] = mapped_column(Integer, default=50)
+    max_requests_per_day: Mapped[int] = mapped_column(Integer, default=200)
+    min_delay_ms: Mapped[int] = mapped_column(Integer, default=500)
+    max_depth: Mapped[int] = mapped_column(Integer, default=1)
+    window_start: Mapped[str] = mapped_column(String(5), default="")
+    window_end: Mapped[str] = mapped_column(String(5), default="")
+    starts_at: Mapped[datetime]
+    expires_at: Mapped[datetime]
+    source_addresses: Mapped[str] = mapped_column(String(300), default="")
+    emergency_contact: Mapped[str] = mapped_column(String(300), default="")
+    stop_conditions: Mapped[str] = mapped_column(Text, default="")
+    production_exploitation_excluded: Mapped[bool] = mapped_column(Boolean, default=True)
+    authenticated_testing_allowed: Mapped[bool] = mapped_column(Boolean, default=False)
+    third_parties_included: Mapped[bool] = mapped_column(Boolean, default=False)
+    checklist: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    document_hash: Mapped[str] = mapped_column(String(64), default="")
+    requested_by: Mapped[str] = mapped_column(String(100))
+    requested_by_role: Mapped[str] = mapped_column(String(40))
+    requested_at: Mapped[datetime] = mapped_column(default=utcnow)
+    approved_by: Mapped[str] = mapped_column(String(100), default="")
+    approved_by_role: Mapped[str] = mapped_column(String(40), default="")
+    approved_at: Mapped[datetime | None]
+    decision_reason: Mapped[str] = mapped_column(Text, default="")
+    revoked_by: Mapped[str] = mapped_column(String(100), default="")
+    revoked_at: Mapped[datetime | None]
+    revoke_reason: Mapped[str] = mapped_column(Text, default="")
+
+
 class Scope(Row):
     __tablename__ = "scopes"
     organisation_id: Mapped[str] = org_fk()
+    approval_id: Mapped[str | None] = mapped_column(ForeignKey("assessment_approvals.id"), index=True)
     name: Mapped[str] = mapped_column(String(200))
     scope_type: Mapped[str] = mapped_column(String(40))
     # [{"host": "127.0.0.1", "include_subdomains": false}]

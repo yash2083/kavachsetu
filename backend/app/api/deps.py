@@ -24,8 +24,11 @@ _REVIEW = {"asset.review", "data.export", "evidence.read", "service.manage", "si
 ROLES: dict[str, set[str]] = {
     "platform_admin": _REVIEW
     | {"scan.control", "scope.manage", "data.import", "audit.read", "emergency.stop", "emergency.release"}
-    | {"finding.review", "vendor.review", "remediation.approve", "feed.manage"},
-    "security_analyst": _REVIEW | {"scan.control", "data.import", "emergency.stop", "finding.review", "vendor.review"},
+    | {"finding.review", "vendor.review", "remediation.approve", "feed.manage"}
+    | {"approval.request", "approval.approve", "approval.revoke"},
+    "security_analyst": _REVIEW
+    | {"scan.control", "data.import", "emergency.stop", "finding.review", "vendor.review"}
+    | {"approval.request", "approval.revoke"},
     "vulnerability_manager": _REVIEW | {"finding.review", "remediation.approve", "feed.manage"},
     "third_party_analyst": _REVIEW | {"vendor.review"},
     "executive_reader": set(),

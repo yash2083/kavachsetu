@@ -13,7 +13,7 @@ const VIEWPORTS = [
   ["zoom125", 1152, 720],
   ["zoom150", 960, 600],
 ] as const;
-const ROUTES = ["/", "/assets", "/domains", "/web-apps", "/infrastructure", "/endpoints", "/technologies", "/jobs", "/evidence", "/import", "/scopes", "/audit", "/health", "/missing"];
+const ROUTES = ["/", "/assets", "/domains", "/web-apps", "/infrastructure", "/endpoints", "/technologies", "/jobs", "/evidence", "/import", "/scopes", "/approvals", "/audit", "/health", "/missing"];
 
 const INTELLIGENCE = ["/findings", "/third-parties", "/threats", "/services", "/graph", "/choke-points", "/remediations", "/monitoring", "/reports", "/reports/executive", "/feeds"];
 

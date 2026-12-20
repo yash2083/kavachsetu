@@ -33,8 +33,10 @@ export function AssetsPage({
       intro={
         intro ??
         (org.data_mode === "PUBLIC_SEED"
-          ? "Records taken from public documents. Ownership is a candidate until an analyst reviews it, and nothing here has been contacted."
-          : "Everything seen by lab scans. External hosts are references found in pages; they are never contacted.")
+          ? "Passive intelligence from public records, CT logs and DNS exports. Assets remain explicitly not live verified and are never contacted."
+          : org.data_mode === "AUTHORISED_ASSESSMENT"
+            ? "Assets from P3-J approved assessment scopes. External hosts found in references are never contacted."
+            : "Assets discovered from controlled lab infrastructure you own. External hosts are references found in pages and are never contacted.")
       }
       resource="assets"
       fixedParams={fixedType ? { asset_type: fixedType } : undefined}

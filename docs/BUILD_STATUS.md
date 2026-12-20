@@ -32,10 +32,10 @@ Last updated 20 December 2026. Package names follow the owner's three-phase buil
 |---|---|---|
 | P3-A to P3-D Graph, risk, ChokePoint, what-if, remediation | Accepted | None |
 | P3-E 48-hour schedule | Accepted with a simulated clock | A real 48-hour run |
-| P3-F Interface | Dedicated `/domains`, `/web-apps`, `/infrastructure` views, evidence search dropdown & CT lookup panel | Full 34-test E2E rerun on non-swap-pressured host; human & screen-reader reviews |
+| P3-F Interface | Dedicated `/domains`, `/web-apps`, `/infrastructure`, `/approvals` views, graph provenance legend (`live verified` / `passive` / `inferred` / `simulated`), evidence search dropdown & CT lookup panel | Full 34-test E2E rerun on non-swap-pressured host; human & screen-reader reviews |
 | P3-G Portability | Container tested locally; `storage.py` wired into `store.py`/`inventory.py`, `scheduler.py` wired into `worker.py` | Wire live S3 / EventBridge only after AWS approval |
 | P3-H, P3-I AWS | Template linted, layout emulated | Never applied; needs the account and approval |
-| P3-J Approval workflow | Form written; every non-lab target refused in code | Two-person workflow itself |
+| P3-J Approval workflow | Implemented (`assessment_approvals`, migration `0004`, SHA-256 `document_hash`, 15-item checklist, two-person separation, self-approval denial, revoke-kills-scope, API & `/approvals` UI); `KAV_AUTHORISED_ASSESSMENT_ENABLED` defaults to `false` and stays hard-disabled in hosted mode | Signed written authorisation from target owner before enabling on real targets |
 | P3-K Handover | All required docs written (`TEST_STRATEGY`, `TEST_MATRIX`, `UI_ACCEPTANCE`, `KNOWN_LIMITATIONS`, `USER_GUIDE`) | Owner acceptance |
 
 ## Deployment

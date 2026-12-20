@@ -4,9 +4,9 @@ Last updated 20 December 2026.
 
 ## Intentional safety boundaries
 
-- **No non-lab scanning:** `AUTHORISED_ASSESSMENT_AVAILABLE = False` in `backend/app/scope_guard.py`. Public seed records and real bank/vendor domains are never contacted.
+- **No unauthorised non-lab scanning:** `KAV_AUTHORISED_ASSESSMENT_ENABLED` defaults to `false` (and is forbidden in hosted mode). Even when enabled locally, `ScopeGuard` requires a valid, unexpired, untampered two-person P3-J `AssessmentApproval` record covering all 15 checklist items (`backend/app/scope_guard.py`). Public seed records and real bank/vendor domains are never automatically treated as authorised targets.
 - **No exploitation or auto-remediation:** KavachSetu never runs exploit payloads, brute-force checks, WAF evasion, proxy rotation or automatic changes to infrastructure.
-- **Two-person AU approval workflow not built:** `docs/AU_PILOT_APPROVAL.md` is a written checklist only.
+- **No signed AU authorisation on file:** The P3-J two-person approval workflow is implemented and tested, while `docs/AU_PILOT_APPROVAL.md` remains unsigned; AU Small Finance Bank stays strictly passive (`PUBLIC_SEED` / `PASSIVE_INTELLIGENCE`).
 - **Hosted copies are read-only demos:** In `free-demo` and `aws-demo` modes, scanning, worker jobs, DNS lookups, schedules and local model inference are disabled.
 
 ## Technical and data gaps

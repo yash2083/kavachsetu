@@ -57,7 +57,7 @@ def test_every_data_route_requires_a_session(world):
             continue
         for method in methods:
             url = path.replace("{org_id}", world.lab.id)
-            for name in ("asset_id", "scope_id", "job_id", "evidence_id", "kind", "action"):
+            for name in ("asset_id", "scope_id", "job_id", "evidence_id", "approval_id", "kind", "action"):
                 url = url.replace("{" + name + "}", "stop")
             reply = client.request(method, url, json={} if method == "post" else None)
             assert (reply.status_code, code(reply)) == (401, "NOT_AUTHENTICATED"), (method, path)

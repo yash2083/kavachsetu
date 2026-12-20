@@ -1,5 +1,17 @@
 # Test results
 
+## 21 December 2026 — P3-J approval workflow, three modes, TLS & passive DNS
+
+| Suite / Check | Result |
+|---|---|
+| `scripts/kav.py quality` (Node `v25.6.1`) | Pass — exit 0 (`ruff` 64 files, `mypy` 46 files, `tsc`, `secret_scan`, `vite build`) |
+| Backend `pytest -m "not lab"` (SQLite, incl. `test_p3j_and_modes.py`) | **286 passed**, 2 deselected (93.81 s) |
+| Frontend `vitest run` (Node `v25.6.1`) | **7 passed** (3.17 s) |
+| Alembic migration `0004` (`assessment_approvals`, `scopes.approval_id`) | Applied locally (`Database is up to date`) and tested in `test_p3j_and_modes.py` & `test_operations.py` |
+| Backend `pytest -m lab` (Juice Shop on `127.0.0.1:3000`) | **2 passed** (6.64 s) |
+
+---
+
 ## 20 December 2026 — Free hosted demo deployment (`DEPLOY-FREE`)
 
 **Service:** `https://kavachsetu-demo.onrender.com` (Render free Docker web service, Singapore, commit `d323be4c7bdf`)

@@ -142,6 +142,8 @@ export type GraphNode = {
   severity?: string;
   score?: number | null;
   category?: string;
+  live_verified?: boolean;
+  source_class?: string;
 };
 export type GraphEdge = {
   id: string;

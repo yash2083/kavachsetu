@@ -3,7 +3,7 @@ import { useRef, useState } from "react";
 import { Link } from "react-router";
 import { DataTable } from "../components/ListPage";
 import { Dialog, ErrorNotice, Facts, Field, Notice, PageHeader, Panel, QueryView, ReasonDialog, Status, Time } from "../components/ui";
-import { ApiError, type Asset, get, type Health, type Page, post, type Scope } from "../lib/api";
+import { ApiError, type Approval, type ApprovalsResponse, type Asset, get, type Health, type Page, post, type Scope } from "../lib/api";
 import { label } from "../lib/format";
 import { useWorkspace } from "../lib/session";
 import { StartScanDialog } from "./Jobs";
@@ -201,7 +201,8 @@ function CreateScopeDialog({ onClose }: { onClose: () => void }) {
 const IMPORTS = {
   seed: ["Seed records", "Domains, applications and third parties, each with a source URL and collection date."],
   certificates: ["Certificate Transparency export", "JSON in crt.sh format that you downloaded yourself. Names become candidates, not confirmed assets."],
-  indicators: ["Threat indicators", "This platform's JSON format or one MISP event. There is no place for credentials or leaked data, and such fields are refused."],
+  dns: ["Passive DNS records", "JSON list of A, AAAA, CNAME, MX, NS or TXT records with sources. Targets are never queried live."],
+  indicators: ["Threat indicators", "This platform's JSON format, one MISP event, or URLhaus JSON/CSV. There is no place for credentials or leaked data."],
   networks: ["Network registry", "ASN facts for addresses that are already stored. It never adds addresses from a range."],
   openapi: ["API specification", "An OpenAPI or Swagger JSON file for one web application. Its operations are stored as documented."],
 } as const;
@@ -377,6 +378,142 @@ export function HealthPage() {
           </>
         )}
       </QueryView>
+    </div>
+  );
+}
+
+/* --- P3-J two-person assessment approvals -------------------------------------------------- */
+
+type ApprovalAction = { kind: "approve" | "reject" | "revoke"; approval: Approval } | null;
+
+export function ApprovalsPage() {
+  const { base, org, can, session } = useWorkspace();
+  const client = useQueryClient();
+  const [action, setAction] = useState<ApprovalAction>(null);
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState<Error | null>(null);
+  const approvals = useQuery({
+    queryKey: [base, "approvals"],
+    queryFn: ({ signal }) => get<ApprovalsResponse>(`${base}/approvals`, signal),
+  });
+  const refresh = () => client.invalidateQueries({ queryKey: [base] });
+  const createScope = useMutation({
+    mutationFn: (id: string) => post(`${base}/approvals/${id}/create-scope`),
+    onSuccess: refresh,
+    onError: (err) => setError(err),
+  });
+
+  return (
+    <div className="page">
+      <PageHeader title="Approvals (P3-J)">
+        Two-person written-authorisation workflow for external assessments. Public Seed domains (including AU Small Finance Bank) are never automatically treated as authorised targets.
+      </PageHeader>
+      <QueryView query={approvals} what="approvals">
+        {(data) => (
+          <div className="stack">
+            <Notice tone={data.server_enabled ? "warning" : "neutral"}>
+              {data.hosted
+                ? "Hosted demonstration mode: external assessment is permanently disabled."
+                : data.server_enabled
+                  ? "Server flag KAV_AUTHORISED_ASSESSMENT_ENABLED is ON locally. External targets still require a valid, unexpired, two-person approved record covering all 15 checklist items."
+                  : "Server flag KAV_AUTHORISED_ASSESSMENT_ENABLED is OFF (default). External assessment remains blocked even if an approval is recorded."}
+            </Notice>
+            {org.data_mode !== "AUTHORISED_ASSESSMENT" && (
+              <Notice>
+                This workspace runs in <strong>{label(org.operating_mode ?? org.data_mode)}</strong> mode. P3-J approval records belong in a separate <strong>Authorised assessment</strong> workspace.
+              </Notice>
+            )}
+            {error && <ErrorNotice error={error} />}
+            {data.items.length === 0 ? (
+              <div className="panel">
+                <p className="empty">No signed P3-J approval records exist in this workspace. All non-lab assessment targets stay blocked by default.</p>
+              </div>
+            ) : (
+              data.items.map((row) => (
+                <Panel
+                  key={row.id}
+                  title={row.name}
+                  actions={
+                    <div className="row">
+                      {row.status === "pending_second_approval" && can("approval.approve") && row.requested_by !== session.username && (
+                        <>
+                          <button type="button" className="btn btn-primary" onClick={() => setAction({ kind: "approve", approval: row })}>Approve</button>
+                          <button type="button" className="btn" onClick={() => setAction({ kind: "reject", approval: row })}>Reject</button>
+                        </>
+                      )}
+                      {row.status === "approved" && row.valid && can("scope.manage") && (
+                        <button type="button" className="btn" disabled={createScope.isPending} onClick={() => createScope.mutate(row.id)}>Create linked scope</button>
+                      )}
+                      {row.status !== "revoked" && can("approval.revoke") && (
+                        <button type="button" className="btn btn-danger" onClick={() => setAction({ kind: "revoke", approval: row })}>Revoke</button>
+                      )}
+                    </div>
+                  }
+                >
+                  <div className="stack">
+                    <Status value={row.valid ? "good" : row.status === "revoked" || row.status === "rejected" ? "critical" : "warning"} text={row.valid ? "Valid two-person approval" : `${label(row.status)} — ${row.validity_reason}`} />
+                    <Facts
+                      items={[
+                        ["Reference", <span className="mono">{row.reference}</span>],
+                        ["Mode", label(row.scope_type)],
+                        ["Hosts", <span className="mono">{row.hosts.map((h) => h.host + (h.include_subdomains ? " (+subdomains)" : "")).join(", ")}</span>],
+                        ["Ports", row.ports.join(", ")],
+                        ["Limits", `${row.max_requests_per_job}/job, ${row.max_requests_per_day}/day, ${row.min_delay_ms} ms delay`],
+                        ["Requested by", `${row.requested_by} (${label(row.requested_by_role)})`],
+                        ["Second approver", row.approved_by ? `${row.approved_by} (${label(row.approved_by_role)})` : "Pending"],
+                        ["Valid until", <Time value={row.expires_at} />],
+                        ["Checklist items", `${Object.keys(row.checklist).length} of ${data.checklist_items.length}`],
+                        ["Document hash", <span className="mono">{row.document_hash.slice(0, 20)}…</span>],
+                        ["Production exploitation", row.production_exploitation_excluded ? "Excluded" : "NOT excluded"],
+                      ]}
+                    />
+                  </div>
+                </Panel>
+              ))
+            )}
+            <Panel title="Mandatory 15-item P3-J checklist">
+              <ul className="stack-s small">
+                {data.checklist_items.map((item) => <li key={item}>{label(item)}</li>)}
+              </ul>
+            </Panel>
+          </div>
+        )}
+      </QueryView>
+      {action && (
+        <ReasonDialog
+          title={`${label(action.kind)} approval: ${action.approval.name}?`}
+          action={label(action.kind)}
+          danger={action.kind === "revoke" || action.kind === "reject"}
+          onClose={() => {
+            setAction(null);
+            setPassword("");
+          }}
+          onSubmit={async (reason) => {
+            if (action.kind !== "revoke") {
+              await post("/auth/reauthenticate", { password });
+              await post(`${base}/approvals/${action.approval.id}/decide`, {
+                decision: action.kind === "approve" ? "approved" : "rejected",
+                reason,
+              });
+            } else {
+              await post(`${base}/approvals/${action.approval.id}/revoke`, { reason });
+            }
+            setPassword("");
+            await refresh();
+          }}
+        >
+          {action.kind !== "revoke" && (
+            <Field label="Confirm your password">
+              {(props) => <input {...props} type="password" required autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />}
+            </Field>
+          )}
+          <p className="small muted">
+            {action.kind === "revoke"
+              ? "Revoking immediately engages the kill switch and revokes every linked scope."
+              : "Requester and second approver must be two distinct people. Every decision is audit logged."}
+          </p>
+        </ReasonDialog>
+      )}
     </div>
   );
 }

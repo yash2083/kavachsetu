@@ -12,7 +12,7 @@ import { FeedsPage, ServicesPage, ThirdPartiesPage, ThreatsPage } from "./pages/
 import { AuditPage, EndpointsPage, EvidencePage, TechnologiesPage } from "./pages/Inventory";
 import { JobPage, JobsPage } from "./pages/Jobs";
 import { OverviewPage } from "./pages/Overview";
-import { HealthPage, ImportPage, ScopesPage } from "./pages/Platform";
+import { ApprovalsPage, HealthPage, ImportPage, ScopesPage } from "./pages/Platform";
 import { Shell } from "./pages/Shell";
 import { SignIn } from "./pages/SignIn";
 import "./styles.css";
@@ -93,6 +93,7 @@ createRoot(document.getElementById("root")!).render(
                 <Route path="feeds" element={<FeedsPage />} />
                 <Route path="import" element={<ImportPage />} />
                 <Route path="scopes" element={<ScopesPage />} />
+                <Route path="approvals" element={<ApprovalsPage />} />
                 <Route path="audit" element={<AuditPage />} />
                 <Route path="health" element={<HealthPage />} />
                 <Route path="*" element={<NotFound />} />

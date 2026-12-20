@@ -11,7 +11,7 @@ from .config import get_settings
 from .db import utcnow
 from .discovery.client import emergency_stop_engaged
 from .discovery.scanner import scope_roots
-from .models import Notification, ScanEvent, ScanJob, Schedule, Scope, new_id
+from .models import AssessmentApproval, Notification, ScanEvent, ScanJob, Schedule, Scope, new_id
 from .scope_guard import PROFILES, check_profile, check_request, check_scope_state
 from .store import audit
 
@@ -31,13 +31,14 @@ class Refused(Exception):
 def plan(db: Session, scope: Scope, profile: str) -> dict[str, Any]:
     """The exact targets and the guard's verdict. Sends nothing."""
     now = utcnow()
-    verdict = check_scope_state(scope, now, emergency_stop_engaged(db))
+    approval = db.get(AssessmentApproval, scope.approval_id) if scope.approval_id else None
+    verdict = check_scope_state(scope, now, emergency_stop_engaged(db), approval=approval)
     if verdict.allowed:
         verdict = check_profile(scope, profile)
     targets = []
     if verdict.allowed:
         for url in scope_roots(scope):
-            result = check_request(scope, url, method="GET", category="http_metadata", now=now)
+            result = check_request(scope, url, method="GET", category="http_metadata", now=now, approval=approval)
             if not result.allowed:
                 verdict = result
             targets.append(

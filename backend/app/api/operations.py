@@ -17,6 +17,7 @@ from ..discovery.ct_adapter import CtLookupError, fetch_ct_logs
 from ..importers import (
     ImportRejected,
     import_certificates,
+    import_dns_records,
     import_indicators,
     import_networks,
     import_openapi,
@@ -24,6 +25,7 @@ from ..importers import (
 )
 from ..intel.refresh import refresh
 from ..models import (
+    AssessmentApproval,
     Asset,
     ControlFlag,
     Membership,
@@ -35,7 +37,14 @@ from ..models import (
     User,
     new_id,
 )
-from ..scope_guard import check_scope_state
+from ..scope_guard import (
+    APPROVAL_CHECKLIST_ITEMS,
+    AUTHORISED_ASSESSMENT_AVAILABLE,
+    OPERATING_MODES,
+    approval_digest,
+    check_approval_record,
+    check_scope_state,
+)
 from ..store import audit
 from . import schemas as s
 from .deps import (
@@ -141,6 +150,12 @@ def reauthenticate(body: s.PasswordIn, ctx: Context = Depends(context)) -> None:
     ctx.db.commit()
 
 
+def _org_out(org: Organisation) -> s.OrganisationOut:
+    out = s.OrganisationOut.model_validate(org)
+    out.operating_mode = OPERATING_MODES.get(org.data_mode, org.data_mode)
+    return out
+
+
 @router.get("/organisations")
 def organisations(ctx: Context = Depends(context)) -> list[s.OrganisationOut]:
     rows = ctx.db.scalars(
@@ -149,7 +164,243 @@ def organisations(ctx: Context = Depends(context)) -> list[s.OrganisationOut]:
         .where(Membership.user_id == ctx.user.id)
         .order_by(Organisation.created_at)
     )
-    return [s.OrganisationOut.model_validate(r) for r in rows]
+    return [_org_out(r) for r in rows]
+
+
+@router.post("/organisations", status_code=201)
+def create_organisation(
+    body: s.OrganisationIn, ctx: Context = Depends(require("scope.manage", recent_login=True))
+) -> s.OrganisationOut:
+    """Create an additional workspace (LOCAL_LAB, PUBLIC_SEED, or AUTHORISED_ASSESSMENT)."""
+    if get_settings().hosted:
+        raise ApiError(403, "HOSTED_ENVIRONMENT", "New workspaces cannot be created in the hosted demo")
+    if ctx.db.scalar(select(Organisation.id).where(Organisation.name == body.name)):
+        raise ApiError(409, "DUPLICATE_NAME", "A workspace with that name already exists")
+    org = Organisation(id=new_id(), name=body.name, description=body.description, data_mode=body.data_mode)
+    ctx.db.add(org)
+    ctx.db.flush()
+    for user_id in ctx.db.scalars(select(User.id)):
+        ctx.db.merge(Membership(user_id=user_id, organisation_id=org.id))
+    ctx.audit(
+        "organisation.created",
+        "organisation",
+        org.id,
+        f"{org.name} ({OPERATING_MODES.get(org.data_mode, org.data_mode)})",
+        organisation_id=org.id,
+    )
+    ctx.db.commit()
+    return _org_out(org)
+
+
+# --- P3-J two-person assessment approvals ----------------------------------------------------
+
+
+def _approval_out(row: AssessmentApproval) -> s.ApprovalOut:
+    out = s.ApprovalOut.model_validate(row)
+    verdict = check_approval_record(row, None, utcnow())
+    out.valid, out.validity_code, out.validity_reason = verdict.allowed, verdict.code, verdict.reason
+    return out
+
+
+def _get_approval(ctx: Context, org: Organisation, approval_id: str) -> AssessmentApproval:
+    row = ctx.db.get(AssessmentApproval, approval_id)
+    if row is None or row.organisation_id != org.id:
+        raise not_found("Approval")
+    return row
+
+
+@router.get("/organisations/{org_id}/approvals")
+def list_approvals(org_id: str, ctx: Context = Depends(context)) -> dict[str, Any]:
+    org = member_org(org_id, ctx)
+    settings = get_settings()
+    rows = ctx.db.scalars(
+        select(AssessmentApproval)
+        .where(AssessmentApproval.organisation_id == org.id)
+        .order_by(AssessmentApproval.created_at.desc())
+    )
+    return {
+        "server_enabled": (AUTHORISED_ASSESSMENT_AVAILABLE or settings.authorised_assessment_enabled)
+        and not settings.hosted,
+        "hosted": settings.hosted,
+        "checklist_items": list(APPROVAL_CHECKLIST_ITEMS),
+        "items": [_approval_out(r).model_dump() for r in rows],
+    }
+
+
+@router.post("/organisations/{org_id}/approvals", status_code=201)
+def request_approval(
+    org_id: str,
+    body: s.ApprovalIn,
+    ctx: Context = Depends(require("approval.request", recent_login=True)),
+) -> s.ApprovalOut:
+    """Create a pending P3-J approval record. Requires a DIFFERENT reviewer to approve it."""
+    org = member_org(org_id, ctx)
+    if org.data_mode != "AUTHORISED_ASSESSMENT":
+        raise ApiError(
+            409,
+            "WRONG_WORKSPACE_MODE",
+            "External assessment approvals belong in an AUTHORISED_ASSESSMENT workspace, never Public Seed or Lab.",
+        )
+    data = body.model_dump()
+    data["hosts"] = [h.model_dump() for h in body.hosts]
+    data["checklist"] = {k: body.checklist[k].strip() for k in APPROVAL_CHECKLIST_ITEMS}
+    row = AssessmentApproval(
+        id=new_id(),
+        organisation_id=org.id,
+        status="pending_second_approval",
+        requested_by=ctx.user.username,
+        requested_by_role=ctx.user.role,
+        requested_at=utcnow(),
+        **data,
+    )
+    row.document_hash = approval_digest(row)
+    ctx.db.add(row)
+    ctx.audit(
+        "approval.requested",
+        "approval",
+        row.id,
+        f"{row.name}: {', '.join(h['host'] for h in row.hosts)} ({row.reference})",
+        organisation_id=org.id,
+        reason=f"Pending second-person approval; expires {row.expires_at.date().isoformat()}",
+    )
+    ctx.db.commit()
+    return _approval_out(row)
+
+
+@router.post("/organisations/{org_id}/approvals/{approval_id}/decide")
+def decide_approval(
+    org_id: str,
+    approval_id: str,
+    body: s.ApprovalDecisionIn,
+    ctx: Context = Depends(require("approval.approve", recent_login=True)),
+) -> s.ApprovalOut:
+    org = member_org(org_id, ctx)
+    row = _get_approval(ctx, org, approval_id)
+    if row.status != "pending_second_approval":
+        raise ApiError(409, "INVALID_STATE", f"Approval is already {row.status}")
+    if body.decision == "approved" and row.requested_by == ctx.user.username:
+        ctx.audit(
+            "approval.self_approval_denied",
+            "approval",
+            row.id,
+            f"{ctx.user.username} attempted to self-approve {row.name}",
+            organisation_id=org.id,
+            outcome="denied",
+            reason=body.reason,
+        )
+        ctx.db.commit()
+        raise ApiError(403, "SELF_APPROVAL_FORBIDDEN", "A different reviewer must approve this request")
+    if row.document_hash != approval_digest(row):
+        raise ApiError(409, "APPROVAL_HASH_MISMATCH", "Approval parameters no longer match the signed hash")
+    row.status = body.decision
+    row.approved_by = ctx.user.username
+    row.approved_by_role = ctx.user.role
+    row.approved_at = utcnow()
+    row.decision_reason = body.reason
+    ctx.audit(
+        f"approval.{body.decision}",
+        "approval",
+        row.id,
+        f"{body.decision} {row.name} ({row.reference})",
+        organisation_id=org.id,
+        reason=body.reason,
+    )
+    ctx.db.commit()
+    return _approval_out(row)
+
+
+@router.post("/organisations/{org_id}/approvals/{approval_id}/revoke")
+def revoke_approval(
+    org_id: str,
+    approval_id: str,
+    body: s.ReasonIn,
+    ctx: Context = Depends(require("approval.revoke")),
+) -> s.ApprovalOut:
+    """Immediately revoke an approval and kill-switch + revoke every linked scope."""
+    org = member_org(org_id, ctx)
+    row = _get_approval(ctx, org, approval_id)
+    if row.status == "revoked":
+        raise ApiError(409, "ALREADY_REVOKED", "This approval was already revoked")
+    row.status = "revoked"
+    row.revoked_by = ctx.user.username
+    row.revoked_at = utcnow()
+    row.revoke_reason = body.reason
+    linked = ctx.db.scalars(select(Scope).where(Scope.approval_id == row.id)).all()
+    for scope in linked:
+        scope.kill_switch = True
+        scope.status = "revoked"
+    ctx.audit(
+        "approval.revoked",
+        "approval",
+        row.id,
+        f"Revoked {row.name} and halted {len(linked)} linked scope(s)",
+        organisation_id=org.id,
+        reason=body.reason,
+    )
+    ctx.db.commit()
+    return _approval_out(row)
+
+
+@router.post("/organisations/{org_id}/approvals/{approval_id}/create-scope", status_code=201)
+def create_scope_from_approval(
+    org_id: str,
+    approval_id: str,
+    ctx: Context = Depends(require("scope.manage", recent_login=True)),
+) -> s.ScopeOut:
+    """Create a scope bounded strictly by a valid, unexpired, two-person approved P3-J record."""
+    org = member_org(org_id, ctx)
+    row = _get_approval(ctx, org, approval_id)
+    verdict = check_approval_record(row, None, utcnow())
+    if not verdict.allowed:
+        ctx.audit(
+            "scope.denied",
+            "approval",
+            row.id,
+            f"Refused scope from approval {row.name}: {verdict.code}",
+            organisation_id=org.id,
+            outcome="denied",
+            reason=verdict.reason,
+        )
+        ctx.db.commit()
+        raise ApiError(409, verdict.code, verdict.reason)
+    scope = Scope(
+        id=new_id(),
+        organisation_id=org.id,
+        approval_id=row.id,
+        name=row.name,
+        scope_type=row.scope_type,
+        hosts=row.hosts,
+        approved_ips=row.approved_ips,
+        ports=row.ports,
+        url_prefixes=row.url_prefixes,
+        prohibited_paths=row.prohibited_paths,
+        allowed_methods=row.allowed_methods,
+        allowed_categories=row.allowed_categories,
+        max_requests_per_job=row.max_requests_per_job,
+        max_requests_per_day=row.max_requests_per_day,
+        max_concurrency=1,
+        min_delay_ms=row.min_delay_ms,
+        max_depth=row.max_depth,
+        window_start=row.window_start,
+        window_end=row.window_end,
+        starts_at=row.starts_at,
+        expires_at=row.expires_at,
+        authorising_contact=row.emergency_contact,
+        authorisation_reference=row.reference,
+        status="active",
+        kill_switch=False,
+    )
+    ctx.db.add(scope)
+    ctx.audit(
+        "scope.created_from_approval",
+        "scope",
+        scope.id,
+        f"{scope.name} linked to approval {row.reference}",
+        organisation_id=org.id,
+        reason=f"Requested by {row.requested_by}, approved by {row.approved_by}",
+    )
+    ctx.db.commit()
+    return _scope_out(ctx, scope)
 
 
 # --- scopes ----------------------------------------------------------------------------------
@@ -164,7 +415,8 @@ def _scope(ctx: Context, org: Organisation, scope_id: str) -> Scope:
 
 def _scope_out(ctx: Context, scope: Scope) -> s.ScopeOut:
     out = s.ScopeOut.model_validate(scope)
-    state = check_scope_state(scope, utcnow(), emergency_stop_engaged(ctx.db))
+    approval = ctx.db.get(AssessmentApproval, scope.approval_id) if scope.approval_id else None
+    state = check_scope_state(scope, utcnow(), emergency_stop_engaged(ctx.db), approval=approval)
     out.permitted, out.state_code, out.state_reason = state.allowed, state.code, state.reason
     out.requests_last_day = requests_last_day(ctx.db, scope.id)
     return out
@@ -418,6 +670,8 @@ async def passive_import(
             result = import_seed(ctx.db, org, text, ctx.user.username)
         elif kind == "certificates":
             result = import_certificates(ctx.db, org, text, ctx.user.username)
+        elif kind == "dns":
+            result = import_dns_records(ctx.db, org, text, ctx.user.username)
         elif kind == "indicators":
             result = import_indicators(ctx.db, org, text, ctx.user.username)
         elif kind == "networks":

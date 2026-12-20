@@ -11,10 +11,11 @@ from sqlalchemy.orm import Session
 
 from ..config import get_settings
 from ..db import utcnow
-from ..models import ControlFlag, ScanEvent, ScanJob, Scope
+from ..models import AssessmentApproval, ControlFlag, ScanEvent, ScanJob, Scope
 from ..normalise import ParsedUrl, redact_url
 from ..scope_guard import Resolver, check_request, check_scope_state, system_resolver
 from .dns_adapter import TYPES, DnsResult, check_name, lookup
+from .tls_adapter import TlsObservation, inspect_tls
 
 USER_AGENT = "KavachSetu-Discovery/0.1 (defensive inventory)"
 MAX_REDIRECTS = 5
@@ -86,6 +87,11 @@ class GuardedClient:
         self.db.add(ScanEvent(scan_job_id=self.job.id, kind=kind, message=message))
         self.db.commit()
 
+    def _approval(self) -> AssessmentApproval | None:
+        if not self.scope.approval_id:
+            return None
+        return self.db.get(AssessmentApproval, self.scope.approval_id, populate_existing=True)
+
     def checkpoint(self) -> None:
         """Re-read operator controls and scope state. Called before every request and while paused."""
         paused_at: float | None = None
@@ -98,7 +104,7 @@ class GuardedClient:
             self.db.commit()
             if self.job.control == "stop":
                 raise JobStopped("OPERATOR_STOP", "Stopped by an operator", "cancelled")
-            state = check_scope_state(self.scope, utcnow(), emergency_stop_engaged(self.db))
+            state = check_scope_state(self.scope, utcnow(), emergency_stop_engaged(self.db), approval=self._approval())
             if not state.allowed:
                 raise JobStopped(state.code, state.reason)
             if self.job.control != "pause":
@@ -152,13 +158,41 @@ class GuardedClient:
                 break
         return result
 
+    def probe_tls(self, url: str) -> TlsObservation | None:
+        """Inspect TLS certificate/protocol metadata via ScopeGuard and the exact pinned IP."""
+        self.checkpoint()
+        decision = check_request(
+            self.scope,
+            url,
+            method="GET",
+            category="http_metadata",
+            now=utcnow(),
+            resolver=self.resolver,
+            approval=self._approval(),
+        )
+        if not decision.allowed or decision.target is None or decision.pinned_ip is None:
+            self.job.blocked_count += 1
+            self.event("blocked", f"{decision.code}: TLS {redact_url(url)} - {decision.reason}")
+            return None
+        if decision.target.scheme != "https":
+            return None
+        self._spend_budget()
+        self._pace()
+        return inspect_tls(decision.target, decision.pinned_ip, timeout=min(self.settings.request_timeout_seconds, 5.0))
+
     def fetch(self, url: str, category: str, method: str = "GET") -> Response | None:
         """None means this one URL was refused or unreachable; JobStopped means the job is over."""
         redirects: list[str] = []
         for _ in range(MAX_REDIRECTS + 1):
             self.checkpoint()
             decision = check_request(
-                self.scope, url, method=method, category=category, now=utcnow(), resolver=self.resolver
+                self.scope,
+                url,
+                method=method,
+                category=category,
+                now=utcnow(),
+                resolver=self.resolver,
+                approval=self._approval(),
             )
             if not decision.allowed or decision.target is None or decision.pinned_ip is None:
                 self.job.blocked_count += 1
