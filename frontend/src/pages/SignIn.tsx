@@ -27,8 +27,17 @@ export function SignIn() {
         }}
       >
         <div className="stack-s">
-          <h1>KavachSetu</h1>
-          <p className="muted">External attack surface inventory. Local environment.</p>
+          <div className="login-brand">
+            <span className="brand-mark" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 20 20">
+                <path d="M3 3v14M17 3v14M3 10h14M6.5 10V6.5M10 10V5M13.5 10V6.5" fill="none" stroke="#ffffff" strokeWidth="2" strokeLinecap="round" />
+              </svg>
+            </span>
+            <div>
+              <h1>KavachSetu</h1>
+              <p className="small muted">External attack surface &amp; defensive intelligence</p>
+            </div>
+          </div>
         </div>
         <Field label="Username">
           {(props) => <input {...props} autoComplete="username" required autoFocus value={username} onChange={(e) => setUsername(e.target.value)} />}

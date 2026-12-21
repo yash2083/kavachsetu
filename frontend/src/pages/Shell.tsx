@@ -97,7 +97,7 @@ export function Shell() {
           </select>
           <div className="grow" />
           <Search />
-          <span className="small nowrap" title={`Signed in as ${label(session.role)}`}>
+          <span className="header-user nowrap" title={`Signed in as ${label(session.role)}`}>
             {session.username}
           </span>
           <button type="button" className="btn" disabled={signOut.isPending} onClick={() => signOut.mutate()}>
@@ -115,7 +115,7 @@ export function Shell() {
             )}
           </div>
         ) : null}
-        <div className="mode">
+        <div className="mode" data-mode={org.data_mode}>
           <strong>{mode}</strong>
           <span>{meaning}</span>
           <span className="status">
@@ -133,9 +133,11 @@ export function Shell() {
       {menuOpen && <button type="button" className="nav-backdrop" aria-label="Close menu" onClick={() => setMenuOpen(false)} />}
       <nav className="nav" id="navigation" aria-label="Main" data-open={menuOpen}>
         <Link to="/" className="brand">
-          <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
-            <path d="M3 3v14M17 3v14M3 10h14M6.5 10V6.500M10 10V5M13.500 10V6.500" fill="none" stroke="var(--accent)" strokeWidth="2" />
-          </svg>
+          <span className="brand-mark" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 20 20">
+              <path d="M3 3v14M17 3v14M3 10h14M6.5 10V6.5M10 10V5M13.5 10V6.5" fill="none" stroke="#ffffff" strokeWidth="2" strokeLinecap="round" />
+            </svg>
+          </span>
           KavachSetu
         </Link>
         {NAVIGATION.map(({ section, items }) => (

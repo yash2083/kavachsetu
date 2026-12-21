@@ -205,7 +205,7 @@ export function AgentsPage() {
         )}
       </Panel>
 
-      <div className="cols">
+      <div className="stack">
         <Panel title="Recent runs" flush>
           <QueryView query={runs} what="agent runs">
             {(items) =>
@@ -306,8 +306,8 @@ function RunDetailView({ run }: { run: AgentRunDetail }) {
           <span>Bounded planner progress</span>
           <span className="mono">{run.steps_used} / {run.max_steps} steps ({progress}%)</span>
         </div>
-        <div style={{ height: 6, background: "var(--surface-2)", borderRadius: 3 }}>
-          <div style={{ height: 6, width: `${progress}%`, background: "var(--accent)", borderRadius: 3 }} />
+        <div style={{ height: 8, background: "rgba(15, 23, 42, 0.08)", borderRadius: 999, overflow: "hidden" }}>
+          <div style={{ height: 8, width: `${progress}%`, background: "linear-gradient(90deg, #0f5ea8, #2b7bc4)", borderRadius: 999 }} />
         </div>
       </div>
 

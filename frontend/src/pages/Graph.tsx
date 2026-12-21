@@ -11,19 +11,19 @@ import { useWorkspace } from "../lib/session";
 
 /** Shape carries the type; colour only groups. Both appear in the legend. */
 const STYLE: Record<string, [string, string]> = {
-  business_service: ["star", "#e6ebf0"],
-  web_application: ["round-rectangle", "#6cb0f0"],
-  domain: ["ellipse", "#6cb0f0"],
-  subdomain: ["ellipse", "#6cb0f0"],
-  internal_service: ["round-rectangle", "#6cb0f0"],
-  mobile_application: ["round-rectangle", "#6cb0f0"],
-  ip_address: ["rectangle", "#93a2b1"],
-  certificate: ["rectangle", "#93a2b1"],
-  external_host: ["hexagon", "#b99cf0"],
-  third_party: ["hexagon", "#b99cf0"],
-  technology: ["barrel", "#93a2b1"],
-  finding: ["triangle", "#f18a59"],
-  threat_indicator: ["diamond", "#e5605f"],
+  business_service: ["star", "#0f172a"],
+  web_application: ["round-rectangle", "#0f5ea8"],
+  domain: ["ellipse", "#0f5ea8"],
+  subdomain: ["ellipse", "#0f5ea8"],
+  internal_service: ["round-rectangle", "#0f5ea8"],
+  mobile_application: ["round-rectangle", "#0f5ea8"],
+  ip_address: ["rectangle", "#64748b"],
+  certificate: ["rectangle", "#64748b"],
+  external_host: ["hexagon", "#4f46e5"],
+  third_party: ["hexagon", "#4f46e5"],
+  technology: ["barrel", "#64748b"],
+  finding: ["triangle", "#c2410c"],
+  threat_indicator: ["diamond", "#b91c1c"],
 };
 const LEGEND: [string, string][] = [
   ["web_application", "Application or internal service"], ["domain", "Domain"], ["ip_address", "Address or certificate"], ["external_host", "External host or provider"],
@@ -34,7 +34,7 @@ const QUIET = new Set(["technology", "certificate", "ip_address", "finding"]);
 const LIMIT = 150;
 
 function Symbol({ type }: { type: string }) {
-  const [shape, color] = STYLE[type] ?? ["ellipse", "#93a2b1"];
+  const [shape, color] = STYLE[type] ?? ["ellipse", "#64748b"];
   const paths: Record<string, string> = {
     star: "M7 0l2 5h5l-4 3 2 6-5-4-5 4 2-6-4-3h5z", "round-rectangle": "M1 3h12v8H1z", rectangle: "M3 2h8v10H3z", ellipse: "M7 1a6 6 0 100 12A6 6 0 007 1z",
     hexagon: "M4 1h6l3 6-3 6H4L1 7z", barrel: "M2 3c3-2 7-2 10 0v8c-3 2-7 2-10 0z", triangle: "M7 1l6 12H1z", diamond: "M7 0l7 7-7 7-7-7z",
@@ -131,12 +131,12 @@ function Explorer({ view, snapshot, onSnapshot }: { view: GraphView; snapshot: s
           <Canvas flagged={flagged} nodes={shown.nodes} edges={shown.edges} route={route?.nodes ?? []} routeEdges={route?.edges ?? []} selected={selected} onSelect={setSelected} />
           <div className="legend small" aria-label="Legend">
             {LEGEND.map(([type, text]) => <span key={type} className="status"><Symbol type={type} /> {text}</span>)}
-            <span className="status"><svg width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="5" fill="none" stroke="#f18a59" strokeWidth="3" /></svg> Has open findings</span>
-            <span className="status"><svg width="26" height="8" aria-hidden="true"><path d="M0 4h26" stroke="#93a2b1" strokeWidth="2" /></svg> Observed</span>
-            <span className="status"><svg width="26" height="8" aria-hidden="true"><path d="M0 4h26" stroke="#93a2b1" strokeWidth="2" strokeDasharray="5 4" /></svg> Inferred relationship</span>
-            <span className="status"><svg width="26" height="8" aria-hidden="true"><path d="M0 4h26" stroke="#fbb315" strokeWidth="4" /></svg> Simulated attack path</span>
-            <span className="status"><svg width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="5" fill="#6cb0f0" /></svg> Solid: live verified</span>
-            <span className="status"><svg width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="5" fill="none" stroke="#6cb0f0" strokeWidth="2" strokeDasharray="3 2" /></svg> Dashed: passive / not live verified</span>
+            <span className="status"><svg width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="5" fill="none" stroke="#c2410c" strokeWidth="3" /></svg> Has open findings</span>
+            <span className="status"><svg width="26" height="8" aria-hidden="true"><path d="M0 4h26" stroke="#64748b" strokeWidth="2" /></svg> Observed</span>
+            <span className="status"><svg width="26" height="8" aria-hidden="true"><path d="M0 4h26" stroke="#64748b" strokeWidth="2" strokeDasharray="5 4" /></svg> Inferred relationship</span>
+            <span className="status"><svg width="26" height="8" aria-hidden="true"><path d="M0 4h26" stroke="#d97706" strokeWidth="4" /></svg> Simulated attack path</span>
+            <span className="status"><svg width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="5" fill="#0f5ea8" /></svg> Solid: live verified</span>
+            <span className="status"><svg width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="5" fill="none" stroke="#0f5ea8" strokeWidth="2" strokeDasharray="3 2" /></svg> Dashed: passive / not live verified</span>
           </div>
         </div>
         <Panel title={node ? "Selected item" : "Details"}>
@@ -196,18 +196,18 @@ function Canvas({ flagged, nodes, edges, route, routeEdges, selected, onSelect }
       container: holder.current,
       elements: [
         ...nodes.map((n) => ({
-          data: { id: n.id, label: n.label.replace(/^https?:\/\//, ""), shape: STYLE[n.type]?.[0] ?? "ellipse", color: STYLE[n.type]?.[1] ?? "#93a2b1" },
+          data: { id: n.id, label: n.label.replace(/^https?:\/\//, ""), shape: STYLE[n.type]?.[0] ?? "ellipse", color: STYLE[n.type]?.[1] ?? "#64748b" },
           classes: [flagged.has(n.id) ? "flagged" : "", n.live_verified === false ? "passive" : ""].filter(Boolean).join(" "),
         })),
         ...edges.map((e) => ({ data: { id: e.id, source: e.source, target: e.target, line: e.basis === "inferred" ? "dashed" : "solid" } })),
       ],
       style: [
-        { selector: "node", style: { shape: "data(shape)" as never, "background-color": "data(color)", label: "data(label)", color: "#e6ebf0", "font-size": 15, "text-valign": "bottom", "text-margin-y": 5, width: 30, height: 30, "min-zoomed-font-size": 6, "text-outline-color": "#151c24", "text-outline-width": 2, "text-max-width": "190px", "text-wrap": "ellipsis" } },
-        { selector: ".passive", style: { "border-style": "dashed", "border-color": "#93a2b1", "border-width": 2, "background-opacity": 0.65 } },
-        { selector: "edge", style: { width: 1.5, "line-color": "#5f7183", "line-style": "data(line)" as never, "target-arrow-color": "#5f7183", "target-arrow-shape": "triangle", "arrow-scale": 0.8, "curve-style": "bezier" } },
-        { selector: ".flagged", style: { "border-color": "#f18a59", "border-width": 4 } },
-        { selector: ".route", style: { "line-color": "#fbb315", "target-arrow-color": "#fbb315", width: 4, "border-color": "#fbb315", "border-width": 3 } },
-        { selector: ".chosen", style: { "border-color": "#ffffff", "border-width": 3 } },
+        { selector: "node", style: { shape: "data(shape)" as never, "background-color": "data(color)", label: "data(label)", color: "#0f172a", "font-size": 14, "font-weight": 500, "text-valign": "bottom", "text-margin-y": 6, width: 30, height: 30, "min-zoomed-font-size": 6, "text-outline-color": "#f8fafd", "text-outline-width": 3, "text-max-width": "190px", "text-wrap": "ellipsis" } },
+        { selector: ".passive", style: { "border-style": "dashed", "border-color": "#64748b", "border-width": 2, "background-opacity": 0.6 } },
+        { selector: "edge", style: { width: 1.5, "line-color": "#94a3b8", "line-style": "data(line)" as never, "target-arrow-color": "#64748b", "target-arrow-shape": "triangle", "arrow-scale": 0.8, "curve-style": "bezier" } },
+        { selector: ".flagged", style: { "border-color": "#c2410c", "border-width": 4 } },
+        { selector: ".route", style: { "line-color": "#d97706", "target-arrow-color": "#d97706", width: 4, "border-color": "#d97706", "border-width": 3 } },
+        { selector: ".chosen", style: { "border-color": "#0f172a", "border-width": 3 } },
       ],
       layout: { name: "cose", animate: false, randomize: false, nodeRepulsion: () => 9000, idealEdgeLength: () => 60, componentSpacing: 60, boundingBox: { x1: 0, y1: 0, w: 1100, h: 620 }, nodeDimensionsIncludeLabels: true, padding: 24 } as cytoscape.LayoutOptions,
       minZoom: 0.2,
