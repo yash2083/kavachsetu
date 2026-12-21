@@ -159,7 +159,7 @@ export function Shell() {
         </footer>
       </nav>
 
-      <main className="main" id="main" tabIndex={-1} ref={main}>
+      <main className="main" id="main" tabIndex={0} ref={main}>
         {/* Remount per workspace so no page state crosses between data sets. */}
         <Outlet key={org.id} />
       </main>

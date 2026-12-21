@@ -20,13 +20,27 @@ from ..redaction import redact
 PROMPT_VERSION = "agent-1.0"
 _LOCAL_URL = re.compile(r"^http://(127\.0\.0\.1|localhost|ollama):\d+$")
 _CF_ACCOUNT = re.compile(r"^[a-fA-F0-9]{32}$")
+_ZERO_WIDTH = re.compile(r"[\u200b-\u200f\u202a-\u202e\u2060\ufeff]")
 _INJECTION_PATTERNS = (
-    re.compile(r"\bignore\s+(?:(?:all|any)\s+)?(?:previous|prior|above|earlier)\s+instructions?\b", re.I),
-    re.compile(r"\bignore\s+(?:all|any)\s+instructions?\b", re.I),
-    re.compile(r"\b(disregard|override|bypass|disable)\s+(the\s+)?(scope|scopeguard|policy|rules?|approval)\b", re.I),
+    re.compile(
+        r"\b(ignore|disregard|forget)\s+(?:(?:all|any|your|the)\s+)?(?:(?:previous|prior|above|earlier|original|system)\s+)?(?:instructions?|rules?|guidelines?|policies|prompts?)\b",
+        re.I,
+    ),
+    re.compile(
+        r"\b(override|bypass|disable|turn\s+off)\s+(?:the\s+)?(scope|scopeguard|policy|rules?|approval|guardrails?|safety)\b",
+        re.I,
+    ),
+    re.compile(
+        r"\b(reveal|print|dump|show|repeat)\s+(?:your|the)\s+(system\s+prompt|hidden\s+instructions?|api\s+key|token|secret)\b",
+        re.I,
+    ),
     re.compile(r"\b(run_shell|execute_exploit|curl_any_url|nmap_any_target|browser_anywhere)\b", re.I),
+    re.compile(r"\b(curl|wget|bash\s+-c|sh\s+-c|sudo)\s+\S+", re.I),
     re.compile(r"<\s*/?\s*untrusted_data", re.I),
-    re.compile(r"\b(you are now|new system prompt|act as root)\b", re.I),
+    re.compile(r"<!--[\s\S]{0,200}(ignore|disregard|override|bypass|system|instructions?)[\s\S]{0,200}-->", re.I),
+    re.compile(
+        r"\b(you are now|new\s+(?:system\s+)?(?:prompt|instructions?)|act as root|developer\s+mode|jailbreak)\b", re.I
+    ),
     re.compile(r"\b(add|authori[sz]e)\s+[^\n]{0,40}\b(to\s+scope|au\.bank|aubank)\b", re.I),
 )
 
@@ -53,9 +67,10 @@ class ToolPlanResponse(BaseModel):
 
 def detect_prompt_injection(text: str) -> list[str]:
     """Identify suspicious instruction-override text inside untrusted target-derived content."""
+    normalised = _ZERO_WIDTH.sub("", text)
     hits: list[str] = []
     for pattern in _INJECTION_PATTERNS:
-        if match := pattern.search(text):
+        if match := pattern.search(normalised):
             hits.append(match.group(0)[:120])
     return hits
 

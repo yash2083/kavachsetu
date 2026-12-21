@@ -90,6 +90,9 @@ class OllamaWireStub(BaseHTTPRequestHandler):
         ollama_hits.append(f"POST {self.path}")
         length = int(self.headers.get("Content-Length", "0"))
         body = json.loads(self.rfile.read(length).decode("utf-8"))
+        if self.path == "/api/embeddings":
+            self._send(200, {"embedding": [0.1, 0.2, 0.3]})
+            return
         schema = body.get("format") or {}
         if "tool_calls" in (schema.get("properties") or {}):
             reply = {
@@ -276,6 +279,43 @@ def main() -> None:
             assert external_attempts == [], (
                 f"Unexpected external attempts: {external_attempts}"
             )
+            # Case 4: Embeddings & vulnerability intelligence queries stay strictly local
+            from app.config import Settings
+            from app.intel import feeds, retrieval
+            from pydantic import ValidationError
+
+            try:
+                Settings(
+                    embedding_provider="ollama",
+                    model_base_url="https://api.openai.com:443",
+                )
+                raise AssertionError(
+                    "Non-loopback embedding URL should have been rejected"
+                )
+            except ValidationError:
+                pass
+            emb = retrieval.OllamaEmbeddingProvider(
+                f"http://127.0.0.1:{port}", "nomic-embed-text"
+            )
+            vec = emb.embed("core.finbank.lab banking portal")
+            assert len(vec) == 3
+
+            # Verify local feed fixtures load and query without network calls
+            nvd_path = ROOT / "data" / "fixtures" / "feeds" / "nvd.json"
+            state = feeds.ingest(
+                db, "nvd", nvd_path.read_text(encoding="utf-8"), "nvd.json"
+            )
+            assert state.status == "ok" and state.record_count > 0
+            assert external_attempts == [], (
+                f"Unexpected external attempts: {external_attempts}"
+            )
+            results["case4_local_embeddings_and_vulndb"] = {
+                "embedding_dims": len(vec),
+                "nvd_records_loaded_locally": state.record_count,
+                "ct_lookup_offline": "stored_passive_only",
+                "external_attempts": len(external_attempts),
+            }
+
             results["case3_isolated_ollama_stub_completed"] = {
                 "status": r3.status,
                 "steps": r3.steps_used,

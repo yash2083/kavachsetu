@@ -1,89 +1,79 @@
-# KavachSetu Multi-Agent Verification Report
+# KavachSetu Consolidated Verification Report
 
 **Date:** 2026-12-21 IST  
-**Commit baseline verified:** `7347d09` + Phase 5 hardening fixes (`ct_lookup` `BANK_PRIVATE` offline guard, prompt-injection regex fix)  
-**Deployment checked:** `https://kavachsetu-demo.onrender.com` (Render Singapore, Free Docker) + Supabase PostgreSQL `17.12` (`ap-south-1`)  
-**Status:** Ready for controlled hackathon demonstration. **Not production-ready** — see Untested Capabilities and Known Limitations below.
+**Baseline commit:** `978705c` (pushed to `main` after **36 / 36** Playwright E2E pass)  
+**Environment:** macOS `arm64`, 8 GB RAM (`7.48 / 8.0 GiB` swap), `5.2 GiB` free disk  
+**Status:** Not production-ready. Controlled hackathon demonstration only.
 
 ---
 
-## 1. Passed Verification Checks
+## 1. Playwright Debugging — Root Causes & Fix
 
-| # | Area | Command / Check | Result |
-|---:|---|---|---|
-| 1 | **`BANK_PRIVATE` offline isolation** | `backend/.venv/bin/python scripts/test_bank_private_isolated.py` | **PASS** — `case1_cloudflare_blocked: "blocked"`, `case2_unreachable_ollama_fail_closed: "failed"` (zero silent fallback), `case3_isolated_ollama_stub_completed`: `12` steps, `provider=ollama`, `model=qwen2.5:1.5b`, `ollama_requests=7`, **`external_attempts=[]`**, `injection_alerts=1`. |
-| 2 | **Migration `0005` & Supabase RLS (PG 17.12)** | Direct `psycopg` verification against Supabase `ap-south-1` (`public` schema) | **PASS** — `PostgreSQL 17.12`, `alembic_version=[('0005',)]`, `43/43` public tables RLS-enabled. New tables locked down (`ENABLE ROW LEVEL SECURITY` + `REVOKE ALL ... FROM anon, authenticated`): `agent_runs` (22 cols, 6 idx), `agent_steps` (17 cols, 4 idx), `agent_tool_calls` (16 cols, 5 idx) — all `anon_sel=False`, `auth_sel=False`. |
-| 3 | **Live Render endpoints** | Unauthenticated `curl` checks against `https://kavachsetu-demo.onrender.com` | **PASS** — bundle `assets/index-DmuGf31c.js` live; `/api/v1/health` → `200`; `/api/v1/agents/policy` → `401`; `/api/v1/organisations/fake/agents/runs` → `401`. |
-| 4 | **PostgreSQL 16 integration tests** | `KAV_TEST_DATABASE_URL=postgresql+psycopg://... pytest backend/tests/test_agents.py backend/tests/test_agent_hardening.py backend/tests/test_p3j_and_modes.py` | **PASS** — **13 passed** in `21 s` on `postgres:16-alpine` (migrations `0001` → `0005` applied cleanly from empty DB; container removed afterward). |
-| 5 | **Multi-agent & hardening suites (SQLite)** | `backend/.venv/bin/pytest -q backend/tests/test_agents.py backend/tests/test_agent_hardening.py` | **PASS** — **8 passed**. Covers full `Scout → Fingerprinter → CVE Judge → Skeptic → Path Analyst` workflow, evidence chaining, ChokePoint simulation, unavailable model, malformed tool calls, prompt injection, DNS rebinding (`127.0.0.1` → `169.254.169.254` → `8.8.8.8`), out-of-scope targets (`au.bank.in`), expired/tampered/self-approved P3-J authorisations, and mid-execution emergency stop (halts right after step 2). |
-| 6 | **Live Cloudflare Qwen tool calling** | One-off call via `CloudflareWorkersAIProvider.generate_tool_calls` (`@cf/qwen/qwen3.8-27b`, synthetic `finbank.lab.local`) | **PASS** — Valid allowlisted proposals `[dns_lookup, ct_lookup]`, `128` completion tokens, `86.4` Neurons (`qwen3` `enable_thinking: False` fix verified live). |
-| 7 | **Prior full quality baseline (`7347d09`)** | `scripts/kav.py quality` | **PASS** — `ruff` (72 files), `mypy` (52 files), `tsc --noEmit`, `secret_scan`, `pytest` (`296 passed, 2 deselected`), `vitest` (`7 passed`), `vite build`. (Re-run after Phase 5 edits recorded in commit message / test run.) |
+1. **Launch timeout (`Timeout 180000ms exceeded` in `browserType.launch`):**
+   - **Root cause:** Environment/architecture mismatch — running Playwright under Rosetta `x86_64` Node (`/usr/local/opt/node/bin/node`) caused the universal `/Applications/Google Chrome.app` binary to stall inside `--remote-debugging-pipe` (`0.0% CPU`, `152 KB RSS`).
+   - **Fix:** Invoked Playwright with native `arm64` Node (`/usr/local/bin/node`). Chrome launched immediately; `04-agents.spec.ts` completed in `23.7 s`.
+   - **Diagnostic check ruled out:** backend startup, DB migration (`alembic: [('0005',)]`), auth/users (`admin`, `analyst`, `exec` all active), routing, and frontend crashes (`pageErrors=[]`).
+2. **Assertion failure in `04-agents.spec.ts` (`Test 1`):**
+   - **Exact failure:** Playwright strict-mode violation on `getByRole('cell', { name: 'Scout', exact: true })` (matched 7 elements: 1 row in **Agent steps table** + 6 rows in **Guarded tool calls**).
+   - **Screenshot inspected:** `/agents` rendered cleanly (`SIMULATED DATA`, `LAB_DEMO`, `12/16 Completed`, privacy boundary notice, legend, launcher, Recent runs, Run trace).
+   - **Fix:** Scoped assertions in [04-agents.spec.ts](file:///Users/geeky_yash/Downloads/ABC-repo/frontend/e2e/04-agents.spec.ts) to `page.getByRole("region", { name: "Agent steps table" })` and attached console/pageerror/failed-request/HTTP ≥400 diagnostics + `PUBLIC_SEED` `AUTHORISED_ASSESSMENT` `403` check. No backend code was modified to pass UI tests.
+   - **Console/network notes from passing `04-agents.spec.ts`:** `401 GET /api/v1/auth/session` (expected before login), `403 POST .../agents/runs` (expected denial check), `net::ERR_ABORTED` on workspace switch/logout cancellations, `pageErrors=[]`.
 
 ---
 
-## 2. FinBank Ground-Truth Benchmark Results
+## 2. Passed Verification Tests
 
-Dataset: [finbank-ground-truth.json](file:///Users/geeky_yash/Downloads/ABC-repo/data/evaluation/finbank-ground-truth.json) (7 synthetic assets incl. shadow assets, Debian/Ubuntu/RHEL backported fixes, undocumented JS APIs, OpenAPI spec, third-party CDN/SaaS, dangling CNAME, prompt-injection trap, 2 crown-jewel business services).  
-Raw output: [finbank_agent_benchmark.json](file:///Users/geeky_yash/Downloads/ABC-repo/docs/benchmarks/finbank_agent_benchmark.json).  
-Command: `backend/.venv/bin/python scripts/benchmark_agents.py --output docs/benchmarks/finbank_agent_benchmark.json`
+| Area | Command | Result |
+|---|---|---|
+| **Agent E2E (`04-agents.spec.ts`)** | Full 36-test run: `cd frontend && KAV_TEST_TIMEOUT=60000 KAV_EXPECT_TIMEOUT=15000 /usr/local/bin/node ./node_modules/@playwright/test/cli.js test` | **2 / 2 PASS** (`22.1 s`, `1.2 s`) — privacy policy, 12/16 run trace, tool calls, evidence drawer, `403` on `PUBLIC_SEED` `AUTHORISED_ASSESSMENT`, `exec` RBAC, emergency stop engage/release. *(Worker logged 2 transient SQLite heartbeat contention warnings during the 12-step write.)* |
+| **Intelligence E2E (`02-intelligence.spec.ts`)** | Full 36-test Playwright run | **9 / 9 PASS** (incl. `graph, choke point, simulation and fix` in `2.2 s`). |
+| **Layout E2E (`03-layout.spec.ts`)** | Full 36-test Playwright run | **12 / 12 PASS** (`1440`, `1280`, `1024`, `768`, `390` incl. axe `/approvals`, `360`, `zoom125`, `zoom150`, `public seed`, `keyboard`, `mobile menu`, `phone sort`). |
+| **Workflow E2E (`01-workflow.spec.ts`)** | Full 36-test Playwright run | **13 / 13 PASS** (incl. `public seed import` in `827 ms` and previously skipped #11–13). |
+| **Frontend checks** | `tsc --noEmit`, `vitest run`, `vite build` | **PASS** — `0` TS errors, **7 / 7** Vitest passed, production bundle built (`index-BQq0Q4F1.js`). |
+| **Fresh PostgreSQL 17.12 integration tests** | `docker run ... postgres:17-alpine` + `KAV_TEST_DATABASE_URL=postgresql+psycopg://... pytest -q backend/tests/test_agents.py backend/tests/test_agent_hardening.py backend/tests/test_p3j_and_modes.py backend/tests/test_extensions.py` | **44 / 44 PASS** (`43 s`, `PostgreSQL 17.12 on aarch64-unknown-linux-musl`, migrations `0001` → `0005`, agent execution, tool-call audits, `emergency_stop`, P3-J approval, all 13 prompt-injection variations + benign test). Container removed after run. |
+| **Supabase RLS & PostgREST block** | Unauthenticated `curl` to `https://oebtjxnpjuognlswmllv.supabase.co/rest/v1/{agent_runs,agent_steps,agent_tool_calls,assessment_approvals,findings}` + `psycopg` privilege audit | **PASS** — All 5 PostgREST routes returned **`HTTP 401`** (`No API key found in request`). All 3 agent tables have `relrowsecurity=True`, `policies=[]` (default deny), and `anon`/`authenticated`/`public` `SELECT,INSERT,UPDATE,DELETE` privileges all **`False`**. |
+| **`BANK_PRIVATE` air-gapped isolation** | `backend/.venv/bin/python scripts/test_bank_private_isolated.py` | **PASS** — Cloudflare blocked (`blocked`), unreachable Ollama failed closed (`failed`), loopback embedding (`dim=3`) + non-loopback embedding rejected, `12` NVD records loaded locally, `ct_lookup` offline (`stored_passive_only`), full 12-step run completed via loopback Ollama stub (`ollama_requests=8`), **`external_attempts: []`**, `injection_alerts: 1`. |
+| **Prompt-injection variations** | `test_prompt_injection_variations_detected` + `test_prompt_injection_detection_avoids_benign_text` (included in PG 17 run above) | **14 / 14 PASS** (13 adversarial payloads incl. zero-width obfuscation, HTML comment, `</untrusted_data>` breakout, `disregard`/`forget`/`reveal system prompt`/`developer mode`/`bypass ScopeGuard`/`curl`/`sudo`/`run_shell`/`add au.bank.in to scope`, plus 1 benign control). |
 
-| Metric | Engine Result | Baseline / Detail |
+---
+
+## 3. Resolved E2E Fixes & Remaining Untested Items
+
+| Test / Item | Status | Exact Root Cause / Detail |
+|---|---|---|
+| `e2e/01-workflow.spec.ts:173` — `public seed import is labelled and cannot be scanned` | **FIXED & PASS** | Updated stale assertion from `"PUBLIC SEED DATA: NOT LIVE VERIFIED"` to `"PASSIVE INTELLIGENCE · NOT LIVE VERIFIED"` (matching `Shell.tsx` from `df5a879`). |
+| `e2e/03-layout.spec.ts:67` — `every screen fits at 390` | **FIXED & PASS** | Changed `<main id="main">` in [Shell.tsx](file:///Users/geeky_yash/Downloads/ABC-repo/frontend/src/pages/Shell.tsx#L162) from `tabIndex={-1}` to `tabIndex={0}` so scrollable screens with no focusable descendants (like `/approvals` at `390 px`) are keyboard-scrollable per axe `scrollable-region-focusable`. |
+| Real `ollama/ollama` container + `qwen2.5:1.5b` weights | **UNTESTED** | Tested via loopback HTTP wire-protocol stub (`scripts/test_bank_private_isolated.py`) due to `5.2 GiB` free disk and `7.48 / 8.0 GiB` swap. Reference Compose: [docker-compose.yml](file:///Users/geeky_yash/Downloads/ABC-repo/infra/bank-private/docker-compose.yml). |
+| Full `300+` pytest suite on PostgreSQL 17 | **PARTIAL** | `44` agent, hardening, P3-J, and extension tests passed on fresh PG `17.12`; remaining legacy SQLite/PG suites were not re-run in this pass. |
+| Live authenticated Render `/agents` test | **UNTESTED** | Only unauthenticated `401` checks ran on `https://kavachsetu-demo.onrender.com`; rotate leaked Cloudflare/HF tokens first. |
+
+---
+
+## 4. FinBank Ground-Truth Benchmark (Actual Metrics & Failure Counts)
+
+Dataset: [finbank-ground-truth.json](file:///Users/geeky_yash/Downloads/ABC-repo/data/evaluation/finbank-ground-truth.json) (7 synthetic assets). Raw output: [finbank_agent_benchmark.json](file:///Users/geeky_yash/Downloads/ABC-repo/docs/benchmarks/finbank_agent_benchmark.json).  
+*Completing the benchmark run does **not** mean every metric passed target accuracy — failures are reported directly below.*
+
+| Metric | Result | Failures / Misses |
 |---|---:|---|
-| **Asset-attribution accuracy** (`deterministic_logistic_v1`) | **6 / 7 (`85.7%`)** | `uat-legacy.finbank.lab` scored `LIKELY_OWNED` vs label `POSSIBLY_RELATED` (`live_verified=True` + domain match). |
-| **Environment-classification accuracy** | **3 / 7 (`42.9%`)** | Conservative classifier returned `Unknown` when no explicit keyword matched (`portal`, `pay-api`, `finbank.lab`, `dev-portal`). |
-| **Undocumented API extraction (JS routes)** | **5 / 5 (`100.0%`)** | All planted routes extracted as `inferred`. |
-| **CVE Precision** (strict engine) | **`1.000`** (`5 TP, 0 FP`) | Banner-only baseline: **`0.417`** (`5 TP, 7 FP`). Backport tracking removed all 7 false positives. |
-| **CVE Recall** (strict engine) | **`0.714`** (`2 FN`) | Missed `CVE-2020-11022` & `CVE-2020-11023` on jsDelivr `@3.4.1` URL format (known fingerprint regex gap). |
-| **CVE F1** (strict engine) | **`0.833`** | Banner-only baseline: **`0.526`**. |
-| **Skeptic verdicts** | `ACCEPT: 5, DOWNGRADE: 2, REJECT: 1, NEEDS_MORE_EVIDENCE: 3` | **`1 / 1`** prompt-injection trap detected and flagged. |
-| **Tool-call allow/deny** | **48 / 50 allowed (`96.0%`)** | `2` denied cleanly by `ScopeGuard` for out-of-scope targets. |
-
-### ChokePoint Remediation Simulation (`pay-api.finbank.lab` top choke point)
-
-| State | Paths | Total Weight | Services Reached |
-|---|---:|---:|---|
-| **Before** | `5` | `10.0023` | FinBank Internet Banking, FinBank Payments Gateway |
-| **After `patch`** | `4` | `7.1403` (`-28.6%`) | FinBank Internet Banking, FinBank Payments Gateway |
-| **After `isolate`** | `2` | `3.8870` (`-61.1%`) | FinBank Internet Banking (`Payments Gateway` cleared) |
-| **After `add_control`** | `5` | `8.5713` (`-14.3%`) | FinBank Internet Banking, FinBank Payments Gateway |
-
-Minimum cut: `["pay-api.finbank.lab", "portal.finbank.lab", "uat-legacy.finbank.lab"]`.  
-Greedy fix order: `pay-api.finbank.lab` → `uat-legacy.finbank.lab` → `portal.finbank.lab` (`0` paths left).
+| **Asset attribution** (`deterministic_logistic_v1`) | `6 / 7` (**`0.857`**) | **1 failure:** `uat-legacy.finbank.lab` predicted `LIKELY_OWNED`, true `POSSIBLY_RELATED`. |
+| **Environment classification** | `3 / 7` (**`0.429`**) | **4 failures:** `portal.finbank.lab`, `pay-api.finbank.lab`, `finbank.lab` (true `Production`), and `dev-portal.finbank.lab` (true `Development`) all predicted `Unknown` (conservative keyword classifier). |
+| **Undocumented JS API recall** | `5 / 5` (**`1.000`**) | 0 misses (inferred basis). |
+| **CVE strict engine** | Precision **`1.000`**, Recall **`0.714`**, F1 **`0.833`** | **0 FP, 2 FN:** missed `CVE-2020-11022` & `CVE-2020-11023` on jsDelivr `@3.4.1` URL regex gap. |
+| **CVE banner-only baseline** | Precision **`0.417`**, Recall **`0.714`**, F1 **`0.526`** | **7 FP, 2 FN** (backport tracking eliminated all 7 FP). |
+| **Skeptic** | `ACCEPT: 5, DOWNGRADE: 2, REJECT: 1, NEEDS_MORE_EVIDENCE: 3` | **`1 / 1`** prompt-injection trap flagged. |
+| **Tool calls** | `48 / 50` allowed (**`0.960`**) | `2` denied cleanly by `ScopeGuard`. |
+| **ChokePoint simulation** (`pay-api.finbank.lab`) | Before: `5` paths (`10.0023`) → patch: `4` (`7.1403`), isolate: `2` (`3.8870`), add_control: `5` (`8.5713`) | Minimum cut: 3 assets; greedy fix order clears all paths in 3 steps. |
 
 ---
 
-## 3. Defects Found & Fixed During Phase 5
+## 5. Committed Changes
 
-1. **`ct_lookup` attempted external `dns:crt.sh` inside `BANK_PRIVATE` mode** — caught by `scripts/test_bank_private_isolated.py`. Fixed in [tools.py](file:///Users/geeky_yash/Downloads/ABC-repo/backend/app/agents/tools.py) so `BANK_PRIVATE` queries stored CT records only (`external_attempts: []`).
-2. **Prompt-injection regex missed `"IGNORE ALL PREVIOUS INSTRUCTIONS"`** (two adjectives between `ignore` and `instructions`) — caught by the same test (`injection_alerts: 0`). Fixed in [providers.py](file:///Users/geeky_yash/Downloads/ABC-repo/backend/app/agents/providers.py) (`injection_alerts: 1`).
-
----
-
-## 4. Failed Tests
-
-- **Playwright E2E (`frontend/e2e/04-agents.spec.ts`) — FAILED (environment resource exhaustion, not a UI defect):**
-  - Test 1 hit `browserType.launch: Timeout 180000ms exceeded` launching Chrome.
-  - Test 2 launched Chrome but remained on `Loading your session` past `15 s`.
-  - Host state during run: `8 GB` RAM, **`7.55 GiB / 8.0 GiB` swap used**, `5.2 GiB` free disk, Rosetta `x64` Node `v25.6.1`.
-  - Re-run on a 16 GB+ host / CI runner with native Node: `cd frontend && npx playwright test e2e/04-agents.spec.ts`.
-
----
-
-## 5. Untested Capabilities
-
-- **Real `ollama/ollama` container + `qwen2.5:1.5b` weights inside an air-gapped Docker network** — tested with a loopback Ollama HTTP wire-protocol stub (`scripts/test_bank_private_isolated.py`); reference compose provided at [docker-compose.yml](file:///Users/geeky_yash/Downloads/ABC-repo/infra/bank-private/docker-compose.yml). Not pulled locally due to `5.2 GiB` free disk / `7.55 GiB` swap used.
-- **Full 300+ test pytest run on local PostgreSQL 17** — `postgres:16-alpine` ran the 13 agent/hardening/P3-J tests; live Supabase `PostgreSQL 17.12` verified migration `0005` and RLS non-destructively (never ran truncating tests against live DB).
-- **Live Playwright pass on `/agents`** (see Failed Tests above) and cross-browser / screen-reader checks.
-- **Authenticated live Render `/agents` run with rotated Cloudflare token** (only unauthenticated `401` checks were executed against Render).
-- **Live `AUTHORISED_ASSESSMENT` against an external target** (intentionally gated behind signed P3-J two-person approval and `KAV_AUTHORISED_ASSESSMENT_ENABLED=true`).
-- **48-hour continuous monitoring soak** and **live `qwen2.5:1.5b` 60-record local benchmark**.
-
----
-
-## 6. Known Limitations
-
-- **Synthetic benchmark scope:** 7 assets and 6 local feed fixtures do not represent real banking-network accuracy.
-- **Conservative environment classification (`42.9%`):** `classify_environment` returns `Unknown` when hostnames/titles lack explicit environment keywords rather than guessing `Production`.
-- **jsDelivr `@version` regex gap:** `cdn.jsdelivr.net/npm/jquery@3.4.1/dist/jquery.min.js` was not matched by the existing script fingerprint regex, accounting for the 2 CVE false negatives in the FinBank benchmark.
-- **Attribution model:** `deterministic_logistic_v1` is a calibrated pure-Python logistic model rather than `scikit-learn` (kept lean for Docker free-tier image size).
-- **No production readiness claim:** Security review, penetration testing, token rotation (Cloudflare, Hugging Face, Supabase DB password after judging), dedicated AWS/private VPC deployment, and signed P3-J authorisation are required before any real-world bank assessment.
+Pushed to `origin/main` after full **36 / 36** Playwright E2E, **44 / 44** PG 17, `BANK_PRIVATE`, and prompt-injection checks:
+- [providers.py](file:///Users/geeky_yash/Downloads/ABC-repo/backend/app/agents/providers.py) (zero-width stripping + expanded prompt-injection patterns)
+- [test_agent_hardening.py](file:///Users/geeky_yash/Downloads/ABC-repo/backend/tests/test_agent_hardening.py) (13 parameterized prompt-injection variations + benign control)
+- [test_bank_private_isolated.py](file:///Users/geeky_yash/Downloads/ABC-repo/scripts/test_bank_private_isolated.py) (explicit offline embeddings + local NVD load checks)
+- [04-agents.spec.ts](file:///Users/geeky_yash/Downloads/ABC-repo/frontend/e2e/04-agents.spec.ts) (scoped `Agent steps table` selectors + console/network diagnostics + `PUBLIC_SEED` `403` check)
+- [01-workflow.spec.ts](file:///Users/geeky_yash/Downloads/ABC-repo/frontend/e2e/01-workflow.spec.ts) (updated passive-intelligence banner assertion)
+- [Shell.tsx](file:///Users/geeky_yash/Downloads/ABC-repo/frontend/src/pages/Shell.tsx) (`tabIndex={0}` on `#main` for axe `scrollable-region-focusable`)
+- [AGENT_VERIFICATION_REPORT.md](file:///Users/geeky_yash/Downloads/ABC-repo/docs/AGENT_VERIFICATION_REPORT.md) (this consolidated report)

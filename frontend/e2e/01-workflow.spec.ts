@@ -173,7 +173,7 @@ test("scope creation refuses a bank address and accepts a lab one", async ({ pag
 test("public seed import is labelled and cannot be scanned", async ({ page }) => {
   await signIn(page);
   await openWorkspace(page, "AU Public Seed");
-  await expect(page.getByText("PUBLIC SEED DATA: NOT LIVE VERIFIED")).toBeVisible();
+  await expect(page.getByText("PASSIVE INTELLIGENCE · NOT LIVE VERIFIED")).toBeVisible();
   await page.getByRole("link", { name: "Import", exact: true }).click();
   await page.getByLabel("JSON file").setInputFiles("../data/seed-imports/au-public-seed.json");
   await page.getByRole("button", { name: "Import", exact: true }).click();
